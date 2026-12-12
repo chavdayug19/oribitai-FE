@@ -1,0 +1,59 @@
+@import "tailwindcss";
+
+:root {
+  color-scheme: dark;
+  --bg: #0b0d12;
+  --bg-2: #0f1218;
+  --card: #12151c;
+  --border: #232836;
+  --fg: #e7eaf0;
+  --muted: #8b93a7;
+  --cyan: #818cf8;   /* primary accent (indigo); token name kept for existing classes */
+  --blue: #60a5fa;
+  --violet: #a78bfa;
+  --ok: #34d399;
+  --warn: #fbbf24;
+  --err: #f87171;
+}
+
+@theme inline {
+  --color-bg: var(--bg);
+  --color-bg2: var(--bg-2);
+  --color-card: var(--card);
+  --color-line: var(--border);
+  --color-fg: var(--fg);
+  --color-muted: var(--muted);
+  --color-cyan: var(--cyan);
+  --color-blue: var(--blue);
+  --color-violet: var(--violet);
+  --color-ok: var(--ok);
+  --color-warn: var(--warn);
+  --color-err: var(--err);
+  --font-sans: var(--font-geist-sans);
+  --font-mono: var(--font-geist-mono);
+}
+
+body {
+  background: var(--bg);
+  color: var(--fg);
+  font-family: var(--font-geist-sans), system-ui, sans-serif;
+  font-size: 1rem;
+  line-height: 1.6;
+  background-image: radial-gradient(50rem 24rem at 50% -12rem, rgba(129, 140, 248, 0.10), transparent);
+  background-repeat: no-repeat;
+}
+
+html { font-size: 17.5px; }  /* all rem-based sizes scale from here */
+
+h1, h2, h3 { letter-spacing: -0.015em; }
+
+.glass { background: var(--card); border: 1px solid var(--border); border-radius: 12px; box-shadow: 0 1px 0 rgba(255, 255, 255, 0.03) inset, 0 8px 24px -16px rgba(0, 0, 0, 0.6); }
+@layer base { :focus-visible { outline: 2px solid var(--cyan); outline-offset: 2px; } }  /* in a layer so `outline-none` utilities can override */
+::selection { background: rgba(129, 140, 248, 0.35); }
+.mono { font-family: var(--font-geist-mono), monospace; }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; }
+}
+
+* { scrollbar-width: thin; scrollbar-color: #2a3042 transparent; }
