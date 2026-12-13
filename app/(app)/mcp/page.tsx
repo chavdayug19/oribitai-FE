@@ -43,6 +43,8 @@ export default function McpHub() {
   const [editing, setEditing] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [err, setErr] = useState("");
+  const [addMode, setAddMode] = useState<"form" | "json">("form");
+  const [jsonText, setJsonText] = useState("");
   const [f, setF] = useState({ name: "", transport: "auto", url: "", bearer_token: "", timeout_s: 60, mode_only: false });
   const [headers, setHeaders] = useState<HeaderRow[]>([]);
   const [ef, setEf] = useState({ name: "", transport: "auto", url: "", bearer_token: "", timeout_s: 60, mode_only: false });
@@ -58,19 +60,41 @@ export default function McpHub() {
     setBusy(null); refresh();
   }
   const add = useMutation({
-    mutationFn: () => api("/api/mcp/servers", {
-      method: "POST",
-      body: JSON.stringify({
-        name: f.name || "MCP server",
-        transport: f.transport,
-        url: f.url.trim() || null,
-        bearer_token: f.bearer_token.trim() || null,
-        headers: toHeaderMap(headers),
-        timeout_s: Number(f.timeout_s) || 60,
-        mode_only: f.mode_only,
-      }),
-    }),
+    mutationFn: async () => {
+      const srv = await api<Server>("/api/mcp/servers", {
+        method: "POST",
+        body: JSON.stringify({
+          name: f.name || "MCP server",
+          transport: f.transport,
+          url: f.url.trim() || null,
+          bearer_token: f.bearer_token.trim() || null,
+          headers: toHeaderMap(headers),
+          timeout_s: Number(f.timeout_s) || 60,
+          mode_only: f.mode_only,
+        }),
+      });
+      await api(`/api/mcp/servers/${srv.id}/connect`, { method: "POST" }).catch(() => null);
+      return srv;
+    },
     onSuccess: () => { setF({ name: "", transport: "auto", url: "", bearer_token: "", timeout_s: 60, mode_only: false }); setHeaders([]); setErr(""); refresh(); },
+    onError: (e: Error) => setErr(e.message),
+  });
+  const importJson = useMutation({
+    mutationFn: async () => {
+      let parsed: unknown;
+      try { parsed = JSON.parse(jsonText); } catch { throw new Error("Invalid JSON."); }
+      const r = await api<{ created: Server[]; skipped: { name: string; reason: string }[] }>("/api/mcp/import", {
+        method: "POST",
+        body: JSON.stringify({ config: parsed }),
+      });
+      await Promise.all(r.created.map((s) => api(`/api/mcp/servers/${s.id}/connect`, { method: "POST" }).catch(() => null)));
+      return r;
+    },
+    onSuccess: (r) => {
+      setJsonText("");
+      setErr(r.skipped.length ? `Imported ${r.created.length}, skipped ${r.skipped.length}: ${r.skipped.map((x) => `${x.name} (${x.reason})`).join("; ")}` : "");
+      refresh();
+    },
     onError: (e: Error) => setErr(e.message),
   });
   const saveEdit = useMutation({
@@ -114,46 +138,69 @@ export default function McpHub() {
 
       <section className="glass p-4 space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 className="text-xs uppercase tracking-widest text-muted">Add remote server</h2>
-          <div className="flex flex-wrap gap-1.5">
-            {PRESETS.map((p) => (
-              <button key={p.label} type="button" title={p.hint}
-                onClick={() => setF({ ...f, name: p.name, transport: p.transport, url: p.url })}
-                className="text-xs rounded-md border border-line px-2 py-0.5 text-muted hover:text-ink hover:border-cyan">
-                + {p.label}
-              </button>
-            ))}
-          </div>
-        </div>
-        <div className="grid sm:grid-cols-2 gap-2">
-          <input placeholder="Name (e.g. Render, Notion, Linear)" value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} className={inp} />
-          <Select value={f.transport} onChange={(v) => setF({ ...f, transport: v })} options={TRANSPORTS} />
-          <input placeholder="https://server.example.com/mcp" value={f.url} onChange={(e) => setF({ ...f, url: e.target.value })} className={`${inp} mono sm:col-span-2`} />
-          <input type="password" placeholder="Bearer token (optional, stored encrypted)" value={f.bearer_token} onChange={(e) => setF({ ...f, bearer_token: e.target.value })} className={inp} />
-          <input type="number" min={5} max={300} placeholder="Timeout (s)" value={f.timeout_s} onChange={(e) => setF({ ...f, timeout_s: Number(e.target.value) })} className={inp} />
-        </div>
-        <div className="space-y-1.5">
-          <div className="flex items-center justify-between">
-            <span className="text-xs text-muted">Custom HTTP headers (optional, e.g. X-API-Key, x-goog-api-key)</span>
-            <button type="button" onClick={() => setHeaders([...headers, { key: "", value: "" }])} className="text-xs text-cyan flex items-center gap-1">
-              <Plus size={12} />Add header
-            </button>
-          </div>
-          {headers.map((h, i) => (
-            <div key={i} className="grid grid-cols-[1fr_1fr_auto] gap-2">
-              <input placeholder="Header name" value={h.key} onChange={(e) => setHeaders(headers.map((x, j) => j === i ? { ...x, key: e.target.value } : x))} className={`${inp} mono text-xs`} />
-              <input type="password" placeholder="Header value (stored encrypted)" value={h.value} onChange={(e) => setHeaders(headers.map((x, j) => j === i ? { ...x, value: e.target.value } : x))} className={`${inp} mono text-xs`} />
-              <button type="button" aria-label="Remove header" onClick={() => setHeaders(headers.filter((_, j) => j !== i))} className="text-err px-1"><X size={14} /></button>
+          <div className="flex items-center gap-2">
+            <h2 className="text-xs uppercase tracking-widest text-muted">Add remote server</h2>
+            <div className="flex rounded-lg border border-line text-xs overflow-hidden">
+              <button type="button" onClick={() => setAddMode("form")} className={`px-2 py-0.5 ${addMode === "form" ? "bg-cyan text-bg" : "text-muted"}`}>Form</button>
+              <button type="button" onClick={() => setAddMode("json")} className={`px-2 py-0.5 ${addMode === "json" ? "bg-cyan text-bg" : "text-muted"}`}>Paste JSON</button>
             </div>
-          ))}
+          </div>
+          {addMode === "form" && (
+            <div className="flex flex-wrap gap-1.5">
+              {PRESETS.map((p) => (
+                <button key={p.label} type="button" title={p.hint}
+                  onClick={() => setF({ ...f, name: p.name, transport: p.transport, url: p.url })}
+                  className="text-xs rounded-md border border-line px-2 py-0.5 text-muted hover:text-ink hover:border-cyan">
+                  + {p.label}
+                </button>
+              ))}
+            </div>
+          )}
         </div>
-        <label className="text-xs flex gap-2 items-center"><input type="checkbox" checked={f.mode_only} onChange={(e) => setF({ ...f, mode_only: e.target.checked })} />Use only via explicit command/mode</label>
-        <div className="flex flex-wrap gap-2">
-          <button onClick={() => add.mutate()} disabled={!f.url.trim() || add.isPending} className="rounded-lg bg-cyan text-bg px-4 py-2 text-sm disabled:opacity-40">
-            {add.isPending ? "Adding…" : "Add remote server"}
-          </button>
-          <button onClick={() => addPlaywright.mutate()} disabled={list.some((s) => s.name === "Playwright")} className="glass px-4 py-2 text-sm disabled:opacity-40">+ Playwright (local browser)</button>
-        </div>
+        {addMode === "json" ? (
+          <div className="space-y-2">
+            <textarea rows={6} value={jsonText} onChange={(e) => setJsonText(e.target.value)}
+              placeholder={'{\n  "mcpServers": {\n    "render": {\n      "url": "https://mcp.render.com/mcp",\n      "headers": { "Authorization": "Bearer YOUR_KEY" }\n    }\n  }\n}'}
+              className={`${inp} mono text-xs w-full`} />
+            <div className="flex flex-wrap gap-2">
+              <button onClick={() => importJson.mutate()} disabled={!jsonText.trim() || importJson.isPending} className="rounded-lg bg-cyan text-bg px-4 py-2 text-sm disabled:opacity-40">
+                {importJson.isPending ? "Importing & connecting…" : "Import & connect"}
+              </button>
+            </div>
+          </div>
+        ) : (
+          <>
+            <div className="grid sm:grid-cols-2 gap-2">
+              <input placeholder="Name (e.g. Render, Notion, Linear)" value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} className={inp} />
+              <Select value={f.transport} onChange={(v) => setF({ ...f, transport: v })} options={TRANSPORTS} />
+              <input placeholder="https://server.example.com/mcp" value={f.url} onChange={(e) => setF({ ...f, url: e.target.value })} className={`${inp} mono sm:col-span-2`} />
+              <input type="password" placeholder="Bearer token (optional, stored encrypted)" value={f.bearer_token} onChange={(e) => setF({ ...f, bearer_token: e.target.value })} className={inp} />
+              <input type="number" min={5} max={300} placeholder="Timeout (s)" value={f.timeout_s} onChange={(e) => setF({ ...f, timeout_s: Number(e.target.value) })} className={inp} />
+            </div>
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between">
+                <span className="text-xs text-muted">Custom HTTP headers (optional, e.g. X-API-Key, x-goog-api-key)</span>
+                <button type="button" onClick={() => setHeaders([...headers, { key: "", value: "" }])} className="text-xs text-cyan flex items-center gap-1">
+                  <Plus size={12} />Add header
+                </button>
+              </div>
+              {headers.map((h, i) => (
+                <div key={i} className="grid grid-cols-[1fr_1fr_auto] gap-2">
+                  <input placeholder="Header name" value={h.key} onChange={(e) => setHeaders(headers.map((x, j) => j === i ? { ...x, key: e.target.value } : x))} className={`${inp} mono text-xs`} />
+                  <input type="password" placeholder="Header value (stored encrypted)" value={h.value} onChange={(e) => setHeaders(headers.map((x, j) => j === i ? { ...x, value: e.target.value } : x))} className={`${inp} mono text-xs`} />
+                  <button type="button" aria-label="Remove header" onClick={() => setHeaders(headers.filter((_, j) => j !== i))} className="text-err px-1"><X size={14} /></button>
+                </div>
+              ))}
+            </div>
+            <label className="text-xs flex gap-2 items-center"><input type="checkbox" checked={f.mode_only} onChange={(e) => setF({ ...f, mode_only: e.target.checked })} />Use only via explicit command/mode</label>
+            <div className="flex flex-wrap gap-2">
+              <button onClick={() => add.mutate()} disabled={!f.url.trim() || add.isPending} className="rounded-lg bg-cyan text-bg px-4 py-2 text-sm disabled:opacity-40">
+                {add.isPending ? "Connecting…" : "Add & connect"}
+              </button>
+              <button onClick={() => addPlaywright.mutate()} disabled={list.some((s) => s.name === "Playwright")} className="glass px-4 py-2 text-sm disabled:opacity-40">+ Playwright (local browser)</button>
+            </div>
+          </>
+        )}
       </section>
 
       {servers.isLoading && <p className="text-sm text-muted">Loading…</p>}
@@ -230,6 +277,7 @@ function Tools({ server, onChange }: { server: Server; onChange: () => void }) {
   const [res, setRes] = useState<Record<string, string>>({});
   const qc = useQueryClient();
   async function patch(t: Tool, b: object) { await api(`/api/mcp/tools/${t.id}`, { method: "PATCH", body: JSON.stringify(b) }); qc.invalidateQueries({ queryKey: ["mcp-tools", server.id] }); onChange(); }
+  async function bulk(b: object) { await api(`/api/mcp/servers/${server.id}/tools/bulk`, { method: "POST", body: JSON.stringify(b) }); qc.invalidateQueries({ queryKey: ["mcp-tools", server.id] }); onChange(); }
   async function run(t: Tool) {
     let a: object = {};
     try { a = args[t.id] ? JSON.parse(args[t.id]) : {}; } catch { setRes({ ...res, [t.id]: "Arguments must be valid JSON." }); return; }
@@ -240,6 +288,14 @@ function Tools({ server, onChange }: { server: Server; onChange: () => void }) {
   }
   return (
     <div className="divide-y divide-line border-t border-line">
+      {!!data?.length && (
+        <div className="py-2 flex flex-wrap gap-2 text-xs">
+          <button type="button" onClick={() => bulk({ enabled: true })} className="glass px-2.5 py-1 text-cyan">Enable all</button>
+          <button type="button" onClick={() => bulk({ enabled: false })} className="glass px-2.5 py-1 text-muted">Disable all</button>
+          <button type="button" onClick={() => bulk({ requires_approval: false })} className="glass px-2.5 py-1 text-muted">Auto-run all</button>
+          <button type="button" onClick={() => bulk({ requires_approval: true })} className="glass px-2.5 py-1 text-muted">Require approval</button>
+        </div>
+      )}
       {data?.map((t) => (
         <div key={t.id} className="py-2 space-y-1">
           <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1.5">

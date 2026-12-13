@@ -40,6 +40,10 @@ export function ToolsMenu({ on, setOn, count }: { on: boolean; setOn: (v: boolea
     mutationFn: (a: { id: string; b: object }) => api(`/api/mcp/tools/${a.id}`, { method: "PATCH", body: JSON.stringify(a.b) }),
     onSuccess: refresh,
   });
+  const bulk = useMutation({
+    mutationFn: (a: { sid: string; b: object }) => api(`/api/mcp/servers/${a.sid}/tools/bulk`, { method: "POST", body: JSON.stringify(a.b) }),
+    onSuccess: refresh,
+  });
   const active = on && count > 0;
 
   return (
@@ -69,6 +73,12 @@ export function ToolsMenu({ on, setOn, count }: { on: boolean; setOn: (v: boolea
               <div className="flex items-center gap-2 px-3 py-2">
                 <span className={`size-2 rounded-full ${srv.status === "connected" ? "bg-ok" : srv.status === "failed" ? "bg-err" : "bg-muted/60"}`} />
                 <span className="text-sm font-medium truncate flex-1">{srv.name}</span>
+                {tools.length > 0 && (
+                  <button type="button" onClick={() => bulk.mutate({ sid: srv.id, b: { enabled: tools.some((t) => !t.enabled) } })}
+                    className="text-[0.6875rem] text-muted hover:text-cyan">
+                    {tools.some((t) => !t.enabled) ? "Enable all" : "Disable all"}
+                  </button>
+                )}
                 {srv.status !== "connected" && (
                   <button onClick={() => { setMsg(""); connect.mutate(srv.id); }} disabled={connect.isPending}
                     className="text-xs text-cyan hover:underline disabled:opacity-50">{connect.isPending && connect.variables === srv.id ? "Connecting…" : "Connect"}</button>)}
