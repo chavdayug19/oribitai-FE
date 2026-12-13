@@ -66,7 +66,7 @@ export default function ChatPage() {
   const jobs = useQuery({
     queryKey: ["chat-jobs"],
     queryFn: () => api<{ conversation_id: string; running: boolean; status: string }[]>("/api/chat/jobs"),
-    refetchInterval: 3000,
+    refetchInterval: (q) => (busy || (q.state.data?.length ?? 0) > 0 ? 3000 : false),
   });
   const runningSet = useMemo(() => new Set((jobs.data ?? []).filter((j) => j.running).map((j) => j.conversation_id)), [jobs.data]);
   const avail = useQuery({ queryKey: ["avail"], queryFn: () => api<Avail>("/api/models/available") });
@@ -289,8 +289,13 @@ export default function ChatPage() {
                           ? `Running ${toolLog.find((t) => t.state === "running")!.tool}… (${Math.max(0, Math.round((Date.now() - toolLog.find((t) => t.state === "running")!.t0) / 1000) + 0 * tick)}s)`
                           : busy ? (status || "Working in background…") : `Completed ${toolLog.length} background action${toolLog.length === 1 ? "" : "s"}`}
                       </span>
+                      {busy && (
+                        <button type="button" onClick={stopCurrent} className="ml-auto shrink-0 rounded-md bg-err/15 text-err px-2 py-0.5 text-[0.7rem] hover:bg-err/25">
+                          Stop
+                        </button>
+                      )}
                       {toolLog.length > 0 && (
-                        <button type="button" onClick={() => setShowActivity(!showActivity)} className="ml-auto shrink-0 flex items-center gap-1 text-cyan hover:underline">
+                        <button type="button" onClick={() => setShowActivity(!showActivity)} className={`${busy ? "" : "ml-auto "}shrink-0 flex items-center gap-1 text-cyan hover:underline`}>
                           {showActivity ? <ChevronDown size={13} /> : <ChevronRight size={13} />}Details ({toolLog.length})
                         </button>
                       )}
