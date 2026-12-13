@@ -2,7 +2,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowUp, Archive, BookOpen, Check, ChevronDown, ChevronRight, Copy, Globe, Loader2, Plug, ShieldCheck, Menu, PanelLeftClose, PanelLeftOpen, Zap, MoreHorizontal, Pencil, Pin, Plus, RefreshCw, Search, Square, Trash2 } from "lucide-react";
+import { ArrowUp, Archive, BookOpen, Check, ChevronDown, ChevronRight, Copy, Download, Eye, FileText, Globe, Loader2, Plug, ShieldCheck, Menu, PanelLeftClose, PanelLeftOpen, Zap, MoreHorizontal, Pencil, Pin, Plus, RefreshCw, Search, Square, Trash2, X } from "lucide-react";
 import { api } from "@/lib/api";
 import { streamChat } from "@/lib/sse";
 import { Stats, UsageInfo } from "@/components/chat/UsageInfo";
@@ -10,8 +10,9 @@ import { Markdown } from "@/components/chat/Markdown";
 import { Logo } from "@/components/brand/Logo";
 import { Select } from "@/components/ui/Select";
 
+type GenFile = { file_id: string; filename: string; download_url: string; preview_url?: string };
 type Conv = { id: string; title: string; pinned: boolean; archived: boolean };
-type Msg = { id: string; role: "user" | "assistant"; content: string; model?: string | null; stats?: Stats | null };
+type Msg = { id: string; role: "user" | "assistant"; content: string; model?: string | null; stats?: Stats | null; files?: GenFile[] };
 
 type Avail = { provider_id: string; provider: string; error: string | null; models: { id: string; pricing: string }[] }[];
 
@@ -39,6 +40,7 @@ export default function ChatPage() {
   const [rag, setRag] = useState(false);
   const [toolLog, setToolLog] = useState<{ id: string; tool: string; args: unknown; state: "running" | "waiting" | "ok" | "failed"; preview?: string; ms?: number; t0: number }[]>([]);
   const [showActivity, setShowActivity] = useState(false);
+  const [previewFile, setPreviewFile] = useState<{ filename: string; mode: string; text?: string; inline_url?: string; download_url: string } | null>(null);
   const [tick, setTick] = useState(0);
   useEffect(() => { if (!busy) return; const i = setInterval(() => setTick((x) => x + 1), 1000); return () => clearInterval(i); }, [busy]);
   const [approval, setApproval] = useState<{ approval_id: string; id: string; tool: string; args: unknown; description?: string } | null>(null);
@@ -102,6 +104,15 @@ export default function ChatPage() {
     setBusy(j.running);
     setStatus(j.running ? (j.status || "Running in background…") : "");
   }
+  async function openPreview(f: GenFile) {
+    if (!f.preview_url) { window.open(f.download_url, "_blank"); return; }
+    try {
+      const r = await fetch(f.preview_url);
+      if (!r.ok) throw new Error(`HTTP ${r.status}`);
+      const d = await r.json();
+      setPreviewFile({ filename: d.filename || f.filename, mode: d.mode, text: d.text, inline_url: d.inline_url, download_url: f.download_url });
+    } catch (e) { setErr((e as Error).message); }
+  }
   const newChat = () => {
     epoch.current++;
     abort.current?.abort();
@@ -146,6 +157,7 @@ export default function ChatPage() {
         if (ev === "chat.tool.call") { setToolLog((l) => [...l, { id: d.id, tool: d.tool, args: d.args, state: "running", t0: Date.now() }]); setStatus(`Running ${d.tool}…`); }
         if (ev === "chat.tool.approval") { setApproval(d); setToolLog((l) => l.map((t) => (t.id === d.id ? { ...t, state: "waiting" } : t))); setStatus(`Waiting approval: ${d.tool}`); }
         if (ev === "chat.tool.result") { setApproval(null); setToolLog((l) => l.map((t) => (t.id === d.id ? { ...t, state: d.ok ? "ok" : "failed", preview: d.preview, ms: d.ms } : t))); }
+        if (ev === "chat.file.created") { setMsgs((m) => m.map((x) => (x.id === "tmp-a" ? { ...x, files: [...(x.files ?? []).filter((f) => f.file_id !== d.file_id), d] } : x))); }
         if (ev === "chat.tool.error") setErr(d.message);
         if (ev === "chat.model_selected") setStatus(`Using ${d.model}`);
         if (ev === "chat.response.delta") { setStatus("Writing…"); setMsgs((m) => m.map((x) => (x.id === "tmp-a" ? { ...x, content: x.content + d.text } : x))); }
@@ -240,6 +252,22 @@ export default function ChatPage() {
                   ) : m.role === "user" ? (
                     <div className="rounded-2xl rounded-tr-md bg-blue/20 border border-blue/30 px-4 py-2.5 text-sm whitespace-pre-wrap">{m.content}</div>
                   ) : m.content ? <Markdown text={m.content} /> : <div className="flex gap-1 pt-2">{[0, 1, 2].map((i) => <span key={i} className="size-1.5 rounded-full bg-cyan/70 animate-bounce" style={{ animationDelay: `${i * 120}ms` }} />)}</div>}
+                  {!!m.files?.length && (
+                    <div className="mt-2.5 flex flex-wrap gap-2">
+                      {m.files.map((f) => (
+                        <div key={f.file_id} className="flex items-center gap-2 rounded-xl border border-cyan/30 bg-cyan/5 px-3 py-2 text-xs">
+                          <FileText size={15} className="text-cyan shrink-0" />
+                          <span className="mono font-medium text-fg truncate max-w-48">{f.filename}</span>
+                          <button type="button" onClick={() => openPreview(f)} className="glass px-2 py-1 flex items-center gap-1 hover:border-cyan/50">
+                            <Eye size={12} />Preview
+                          </button>
+                          <a href={f.download_url} download={f.filename} className="rounded-lg bg-cyan text-bg px-2.5 py-1 flex items-center gap-1 font-medium hover:brightness-110">
+                            <Download size={12} />Download
+                          </a>
+                        </div>
+                      ))}
+                    </div>
+                  )}
                   {!m.id.startsWith("tmp") && !editing && (
                     <div className={`flex gap-3 mt-1.5 text-muted text-xs opacity-0 group-hover:opacity-100 transition-opacity ${m.role === "user" ? "justify-end" : ""}`}>
                       <button aria-label="Copy" onClick={() => copy(m.id, m.content)} className="hover:text-fg">{copied === m.id ? <Check size={14} className="text-ok" /> : <Copy size={14} />}</button>
@@ -333,6 +361,28 @@ export default function ChatPage() {
           </div>
         </div>
       </section>
+      {previewFile && (
+        <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4" onClick={() => setPreviewFile(null)}>
+          <div className="w-full max-w-3xl max-h-[85vh] rounded-2xl border border-line bg-card flex flex-col overflow-hidden" onClick={(e) => e.stopPropagation()}>
+            <div className="flex items-center justify-between gap-3 px-4 py-3 border-b border-line">
+              <span className="mono text-sm font-medium truncate">{previewFile.filename}</span>
+              <div className="flex items-center gap-2 shrink-0">
+                <a href={previewFile.download_url} download={previewFile.filename} className="rounded-lg bg-cyan text-bg px-3 py-1 text-xs flex items-center gap-1 font-medium">
+                  <Download size={12} />Download
+                </a>
+                <button type="button" aria-label="Close preview" onClick={() => setPreviewFile(null)} className="text-muted hover:text-fg p-1"><X size={16} /></button>
+              </div>
+            </div>
+            <div className="flex-1 min-h-0 overflow-auto p-4">
+              {previewFile.mode === "iframe" && previewFile.inline_url ? (
+                <iframe src={previewFile.inline_url} className="w-full h-[65vh] rounded-lg border border-line bg-white" title={previewFile.filename} />
+              ) : (
+                <pre className="mono text-xs text-fg whitespace-pre-wrap break-words">{previewFile.text || "(Empty file)"}</pre>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
