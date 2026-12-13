@@ -66,7 +66,7 @@ export default function ChatPage() {
   const jobs = useQuery({
     queryKey: ["chat-jobs"],
     queryFn: () => api<{ conversation_id: string; running: boolean; status: string }[]>("/api/chat/jobs"),
-    refetchInterval: (q) => (busy || (q.state.data?.length ?? 0) > 0 ? 3000 : false),
+    refetchInterval: (q) => (q.state.data?.some((job) => job.running) ? 3000 : false),
   });
   const runningSet = useMemo(() => new Set((jobs.data ?? []).filter((j) => j.running).map((j) => j.conversation_id)), [jobs.data]);
   const avail = useQuery({ queryKey: ["avail"], queryFn: () => api<Avail>("/api/models/available") });
