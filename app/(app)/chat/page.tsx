@@ -2,7 +2,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowUp, Archive, BookOpen, Check, Copy, Globe, ShieldCheck, Menu, PanelLeftClose, PanelLeftOpen, Zap, MoreHorizontal, Pencil, Pin, Plus, RefreshCw, Search, Square, Trash2 } from "lucide-react";
+import { ArrowUp, Archive, BookOpen, Check, ChevronDown, ChevronRight, Copy, Globe, Loader2, Plug, ShieldCheck, Menu, PanelLeftClose, PanelLeftOpen, Zap, MoreHorizontal, Pencil, Pin, Plus, RefreshCw, Search, Square, Trash2 } from "lucide-react";
 import { api } from "@/lib/api";
 import { streamChat } from "@/lib/sse";
 import { Stats, UsageInfo } from "@/components/chat/UsageInfo";
@@ -37,9 +37,14 @@ export default function ChatPage() {
   const [browse, setBrowse] = useState(false);
   const [menu, setMenu] = useState<string | null>(null);
   const [rag, setRag] = useState(false);
+  const [toolLog, setToolLog] = useState<{ id: string; tool: string; args: unknown; state: "running" | "waiting" | "ok" | "failed"; preview?: string; ms?: number; t0: number }[]>([]);
+  const [showActivity, setShowActivity] = useState(false);
+  const [tick, setTick] = useState(0);
+  useEffect(() => { if (!busy) return; const i = setInterval(() => setTick((x) => x + 1), 1000); return () => clearInterval(i); }, [busy]);
   const [approval, setApproval] = useState<{ approval_id: string; id: string; tool: string; args: unknown; description?: string } | null>(null);
   async function answer(approve: boolean) {
     const a = approval; if (!a) return; setApproval(null);
+    setToolLog((l) => l.map((t) => (t.id === a.id ? { ...t, state: approve ? "running" : "failed", preview: approve ? undefined : "Denied by you" } : t)));
     try { await api("/api/chat/approve", { method: "POST", body: JSON.stringify({ approval_id: a.approval_id, approve }) }); } catch (e) { setErr((e as Error).message); }
   }
   const [streaming, setStreaming] = useState(true);
@@ -70,8 +75,9 @@ export default function ChatPage() {
   useEffect(() => {
     if (!cid || !busy || abort.current) return;
     const t = setInterval(async () => {
-      const j = await api<{ running: boolean; status: string }>(`/api/chat/jobs/${cid}`).catch(() => null);
+      const j = await api<{ running: boolean; status: string; steps?: typeof toolLog }>(`/api/chat/jobs/${cid}`).catch(() => null);
       if (!j) return;
+      if (j.steps) setToolLog(j.steps);
       if (j.running) { setStatus(j.status || "Running in background…"); return; }
       setBusy(false); setStatus("");
       setMsgs(await api<Msg[]>(`/api/conversations/${cid}/messages`));
@@ -86,12 +92,13 @@ export default function ChatPage() {
     abort.current?.abort();
     abort.current = null;
     if (window.innerWidth < 1024) toggleRail(false);
-    setCid(id); setErr(""); setApproval(null); setEditing(null);
+    setCid(id); setErr(""); setToolLog([]); setShowActivity(false); setApproval(null); setEditing(null);
     const [loaded, j] = await Promise.all([
       api<Msg[]>(`/api/conversations/${id}/messages`),
-      api<{ running: boolean; status: string }>(`/api/chat/jobs/${id}`).catch(() => ({ running: false, status: "" })),
+      api<{ running: boolean; status: string; steps?: typeof toolLog }>(`/api/chat/jobs/${id}`).catch(() => ({ running: false, status: "", steps: [] })),
     ]);
     setMsgs(loaded);
+    if (j.steps?.length) setToolLog(j.steps);
     setBusy(j.running);
     setStatus(j.running ? (j.status || "Running in background…") : "");
   }
@@ -99,7 +106,7 @@ export default function ChatPage() {
     epoch.current++;
     abort.current?.abort();
     abort.current = null;
-    setCid(null); setMsgs([]); setErr(""); setStatus(""); setInput(""); setEditing(null); setBusy(false); setApproval(null);
+    setCid(null); setMsgs([]); setErr(""); setStatus(""); setInput(""); setEditing(null); setBusy(false); setToolLog([]); setShowActivity(false); setApproval(null);
     qc.invalidateQueries({ queryKey: ["chat-jobs"] });
     area.current?.focus();
   };
@@ -126,7 +133,7 @@ export default function ChatPage() {
     if (!id) { const c = await api<Conv>("/api/conversations", { method: "POST", body: "{}" }); id = c.id; setCid(id); }
     const [provider_id, model] = sel.split("|");
     const ep = epoch.current;
-    setBusy(true); setErr(""); setStatus("Thinking…"); setApproval(null);
+    setBusy(true); setErr(""); setStatus("Thinking…"); setToolLog([]); setShowActivity(false); setApproval(null);
     const keep = truncateFrom ? msgs.slice(0, msgs.findIndex((m) => m.id === truncateFrom)) : msgs;
     setMsgs([...keep, ...(content ? [{ id: "tmp-u", role: "user" as const, content }] : []), { id: "tmp-a", role: "assistant", content: "", model }]);
     abort.current = new AbortController();
@@ -136,9 +143,9 @@ export default function ChatPage() {
         if (ev === "chat.browse.started") setStatus(`Opening ${new URL(d.url).hostname}…`);
         if (ev === "chat.browse.page") setStatus(`Read ${d.title.slice(0, 40)}`);
         if (ev === "chat.browse.error") setStatus(`Browse: ${d.message}`);
-        if (ev === "chat.tool.call") { setStatus("Working in background…"); }
-        if (ev === "chat.tool.approval") { setApproval(d); setStatus("Waiting for your approval…"); }
-        if (ev === "chat.tool.result") { setApproval(null); }
+        if (ev === "chat.tool.call") { setToolLog((l) => [...l, { id: d.id, tool: d.tool, args: d.args, state: "running", t0: Date.now() }]); setStatus(`Running ${d.tool}…`); }
+        if (ev === "chat.tool.approval") { setApproval(d); setToolLog((l) => l.map((t) => (t.id === d.id ? { ...t, state: "waiting" } : t))); setStatus(`Waiting approval: ${d.tool}`); }
+        if (ev === "chat.tool.result") { setApproval(null); setToolLog((l) => l.map((t) => (t.id === d.id ? { ...t, state: d.ok ? "ok" : "failed", preview: d.preview, ms: d.ms } : t))); }
         if (ev === "chat.tool.error") setErr(d.message);
         if (ev === "chat.model_selected") setStatus(`Using ${d.model}`);
         if (ev === "chat.response.delta") { setStatus("Writing…"); setMsgs((m) => m.map((x) => (x.id === "tmp-a" ? { ...x, content: x.content + d.text } : x))); }
@@ -180,9 +187,10 @@ export default function ChatPage() {
           {list.map((c) => (
             <div key={c.id} className={`relative group flex items-center rounded-lg ${c.id === cid ? "bg-white/10" : "hover:bg-white/5"}`}>
               <button onClick={() => open(c.id)} className="flex-1 min-w-0 text-left px-3 py-2 text-sm truncate flex items-center gap-1.5">
-                {runningSet.has(c.id) && <span title="Running in background" className="size-1.5 rounded-full bg-cyan animate-pulse shrink-0" />}
+                {(runningSet.has(c.id) || (c.id === cid && busy)) && <Loader2 size={13} aria-label="Running in background" className="animate-spin text-cyan shrink-0" />}
                 {c.pinned && <Pin size={11} className="inline shrink-0 text-cyan" />}
-                <span className="truncate">{c.title}</span>
+                <span className="truncate flex-1">{c.title}</span>
+                {(runningSet.has(c.id) || (c.id === cid && busy)) && <span className="text-[0.65rem] text-cyan shrink-0">running</span>}
               </button>
               <button aria-label="Chat options" onClick={() => setMenu(menu === c.id ? null : c.id)} className="px-2 text-muted opacity-0 group-hover:opacity-100"><MoreHorizontal size={16} /></button>
               {menu === c.id && (
@@ -242,17 +250,54 @@ export default function ChatPage() {
                     </div>)}
                 </div>
               </div>))}
-            {approval && (
-              <div className="pl-10">
-                <div className="rounded-xl border border-warn/40 bg-warn/10 p-3 space-y-2">
-                  <div className="flex items-center gap-2 text-sm"><ShieldCheck size={16} className="text-warn" />Allow Orbit to run <b>{approval.tool}</b>?</div>
-                  {approval.description && <p className="text-xs text-muted">{approval.description}</p>}
-                  <div className="flex gap-2">
-                    <button onClick={() => answer(true)} className="rounded-lg bg-cyan text-bg px-3 py-1.5 text-sm font-medium hover:brightness-110">Approve</button>
-                    <button onClick={() => answer(false)} className="rounded-lg border border-line px-3 py-1.5 text-sm text-muted hover:text-fg hover:bg-white/5">Deny</button>
+            {(busy || toolLog.length > 0 || approval) && (
+              <div className="space-y-2 pl-10">
+                {(busy || toolLog.length > 0) && (
+                  <div className="rounded-xl border border-line bg-card/80 px-3 py-2 text-xs">
+                    <div className="flex items-center gap-2">
+                      <span className={`size-2 rounded-full shrink-0 ${busy ? "bg-cyan animate-pulse" : "bg-ok"}`} />
+                      <span className="truncate font-medium text-fg">
+                        {toolLog.find((t) => t.state === "running")
+                          ? `Running ${toolLog.find((t) => t.state === "running")!.tool}… (${Math.max(0, Math.round((Date.now() - toolLog.find((t) => t.state === "running")!.t0) / 1000) + 0 * tick)}s)`
+                          : busy ? (status || "Working in background…") : `Completed ${toolLog.length} background action${toolLog.length === 1 ? "" : "s"}`}
+                      </span>
+                      {toolLog.length > 0 && (
+                        <button type="button" onClick={() => setShowActivity(!showActivity)} className="ml-auto shrink-0 flex items-center gap-1 text-cyan hover:underline">
+                          {showActivity ? <ChevronDown size={13} /> : <ChevronRight size={13} />}Details ({toolLog.length})
+                        </button>
+                      )}
+                    </div>
+                    {showActivity && toolLog.length > 0 && (
+                      <div className="mt-2 pt-2 border-t border-line/60 space-y-2">
+                        {toolLog.map((t) => (
+                          <div key={t.id} className="rounded-lg border border-line/60 bg-bg/60 px-2.5 py-2">
+                            <div className="flex items-center gap-2">
+                              <Plug size={12} className="text-cyan shrink-0" />
+                              <span className="truncate font-medium">{t.tool}</span>
+                              <span className={`ml-auto shrink-0 ${t.state === "ok" ? "text-ok" : t.state === "failed" ? "text-err" : "text-warn"}`}>
+                                {t.state === "running" ? `running… ${Math.max(0, Math.round((Date.now() - t.t0) / 1000) + 0 * tick)}s` : t.state === "waiting" ? "needs approval" : t.state === "ok" ? `done${t.ms ? ` · ${t.ms}ms` : ""}` : "failed"}
+                              </span>
+                            </div>
+                            <pre className="mt-1 mono text-[0.7rem] text-muted whitespace-pre-wrap break-all max-h-24 overflow-auto">{JSON.stringify(t.args)}</pre>
+                            {t.preview && <p className="mt-1 text-[0.7rem] text-muted whitespace-pre-wrap line-clamp-3">{t.preview}</p>}
+                          </div>
+                        ))}
+                      </div>
+                    )}
                   </div>
-                </div>
-              </div>)}
+                )}
+                {approval && (
+                  <div className="rounded-xl border border-warn/40 bg-warn/10 p-3 space-y-2">
+                    <div className="flex items-center gap-2 text-sm"><ShieldCheck size={16} className="text-warn" />Allow Orbit to run <b>{approval.tool}</b>?</div>
+                    {approval.description && <p className="text-xs text-muted">{approval.description}</p>}
+                    <div className="flex gap-2">
+                      <button onClick={() => answer(true)} className="rounded-lg bg-cyan text-bg px-3 py-1.5 text-sm font-medium hover:brightness-110">Approve</button>
+                      <button onClick={() => answer(false)} className="rounded-lg border border-line px-3 py-1.5 text-sm text-muted hover:text-fg hover:bg-white/5">Deny</button>
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
             <div ref={bottom} />
           </div>
         </div>
