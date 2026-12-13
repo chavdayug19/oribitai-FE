@@ -1,40 +1,105 @@
 "use client";
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Plug, PlugZap, Trash2, RefreshCw, Play } from "lucide-react";
+import { Plug, PlugZap, Trash2, RefreshCw, Play, Plus, Pencil, Check, X } from "lucide-react";
 import { api } from "@/lib/api";
 import { Select } from "@/components/ui/Select";
 
 type Server = { id: string; name: string; description: string | null; transport: string; url: string | null; command: string | null; args: string[];
-  enabled: boolean; status: string; last_error: string | null; last_connected_at: string | null; mode_only: boolean; has_auth: boolean; tools: number; enabled_tools: number };
+  enabled: boolean; timeout_s: number; status: string; last_error: string | null; last_connected_at: string | null; mode_only: boolean; has_auth: boolean; header_keys?: string[]; tools: number; enabled_tools: number };
 type Tool = { id: string; name: string; description: string | null; input_schema: { properties?: Record<string, { type?: string }>; required?: string[] }; enabled: boolean; requires_approval: boolean };
 type Exec = { id: string; tool: string; arguments: object; result: string; status: string; duration_ms: number; created_at: string };
+type HeaderRow = { key: string; value: string };
 
 const inp = "rounded-lg bg-bg border border-line px-2 py-1.5 text-sm outline-none focus:border-cyan";
 const dot: Record<string, string> = { connected: "bg-ok", disconnected: "bg-muted", failed: "bg-err" };
+const TRANSPORTS = [
+  { value: "auto", label: "Auto (Streamable HTTP → SSE)" },
+  { value: "streamable_http", label: "Streamable HTTP" },
+  { value: "sse", label: "SSE" },
+];
+const PRESETS = [
+  { label: "Render", name: "Render", transport: "streamable_http", url: "https://mcp.render.com/mcp", hint: "Render API key (Bearer)" },
+  { label: "Vercel", name: "Vercel", transport: "streamable_http", url: "https://mcp.vercel.com", hint: "Vercel token (Bearer)" },
+  { label: "Context7", name: "Context7", transport: "streamable_http", url: "https://mcp.context7.com/mcp", hint: "Optional CONTEXT7_API_KEY header" },
+  { label: "GitHub", name: "GitHub", transport: "streamable_http", url: "https://api.githubcopilot.com/mcp/", hint: "GitHub PAT (Bearer)" },
+];
+
+function toHeaderMap(rows: HeaderRow[]): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const r of rows) {
+    const k = r.key.trim();
+    const v = r.value.trim();
+    if (k && v) out[k] = v;
+  }
+  return out;
+}
 
 export default function McpHub() {
   const qc = useQueryClient();
   const servers = useQuery({ queryKey: ["mcp"], queryFn: () => api<Server[]>("/api/mcp/servers") });
   const execs = useQuery({ queryKey: ["mcp-exec"], queryFn: () => api<Exec[]>("/api/mcp/executions") });
   const [open, setOpen] = useState<string | null>(null);
+  const [editing, setEditing] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [err, setErr] = useState("");
-  const [f, setF] = useState({ name: "", transport: "streamable_http", url: "", bearer_token: "", mode_only: false });
+  const [f, setF] = useState({ name: "", transport: "auto", url: "", bearer_token: "", timeout_s: 60, mode_only: false });
+  const [headers, setHeaders] = useState<HeaderRow[]>([]);
+  const [ef, setEf] = useState({ name: "", transport: "auto", url: "", bearer_token: "", timeout_s: 60, mode_only: false });
+  const [eHeaders, setEHeaders] = useState<HeaderRow[]>([]);
   const refresh = () => { qc.invalidateQueries({ queryKey: ["mcp"] }); qc.invalidateQueries({ queryKey: ["mcp-tools"] }); qc.invalidateQueries({ queryKey: ["mcp-exec"] }); };
 
   async function act(id: string, path: string, method = "POST") {
     setBusy(id); setErr("");
-    try { await api(`/api/mcp/servers/${id}/${path}`, { method }); } catch (e) { setErr((e as Error).message); }
+    try {
+      const r = await api<{ ok?: boolean; error?: string }>(`/api/mcp/servers/${id}/${path}`, { method });
+      if (r && r.ok === false && r.error) setErr(r.error);
+    } catch (e) { setErr((e as Error).message); }
     setBusy(null); refresh();
   }
   const add = useMutation({
-    mutationFn: () => api("/api/mcp/servers", { method: "POST", body: JSON.stringify({ name: f.name || "MCP server", transport: f.transport, url: f.url || null, bearer_token: f.bearer_token || null, mode_only: f.mode_only }) }),
-    onSuccess: () => { setF({ ...f, name: "", url: "", bearer_token: "" }); setErr(""); refresh(); }, onError: (e: Error) => setErr(e.message) });
+    mutationFn: () => api("/api/mcp/servers", {
+      method: "POST",
+      body: JSON.stringify({
+        name: f.name || "MCP server",
+        transport: f.transport,
+        url: f.url.trim() || null,
+        bearer_token: f.bearer_token.trim() || null,
+        headers: toHeaderMap(headers),
+        timeout_s: Number(f.timeout_s) || 60,
+        mode_only: f.mode_only,
+      }),
+    }),
+    onSuccess: () => { setF({ name: "", transport: "auto", url: "", bearer_token: "", timeout_s: 60, mode_only: false }); setHeaders([]); setErr(""); refresh(); },
+    onError: (e: Error) => setErr(e.message),
+  });
+  const saveEdit = useMutation({
+    mutationFn: (id: string) => {
+      const payload: Record<string, unknown> = {
+        name: ef.name.trim() || "MCP server",
+        transport: ef.transport,
+        url: ef.url.trim() || null,
+        timeout_s: Number(ef.timeout_s) || 60,
+        mode_only: ef.mode_only,
+      };
+      if (ef.bearer_token.trim()) payload.bearer_token = ef.bearer_token.trim();
+      const hdrMap = toHeaderMap(eHeaders);
+      if (Object.keys(hdrMap).length > 0) payload.headers = hdrMap;
+      return api(`/api/mcp/servers/${id}`, { method: "PATCH", body: JSON.stringify(payload) });
+    },
+    onSuccess: () => { setEditing(null); setErr(""); refresh(); },
+    onError: (e: Error) => setErr(e.message),
+  });
   const addPlaywright = useMutation({
     mutationFn: () => api("/api/mcp/servers", { method: "POST", body: JSON.stringify({ name: "Playwright", description: "Browser automation. Only runs via /browser command or Browser mode.", transport: "stdio", command: "npx", args: ["-y", "@playwright/mcp@latest", "--headless"], mode_only: true, timeout_s: 120 }) }),
     onSuccess: refresh, onError: (e: Error) => setErr(e.message) });
   const del = useMutation({ mutationFn: (id: string) => api(`/api/mcp/servers/${id}`, { method: "DELETE" }), onSuccess: refresh });
+
+  function startEdit(s: Server) {
+    setEditing(s.id);
+    setEf({ name: s.name, transport: s.transport, url: s.url ?? "", bearer_token: "", timeout_s: s.timeout_s || 60, mode_only: s.mode_only });
+    setEHeaders([]);
+  }
 
   const list = servers.data ?? [];
   const connected = list.filter((s) => s.status === "connected").length;
@@ -48,16 +113,45 @@ export default function McpHub() {
       {err && <p role="alert" className="text-sm text-err">{err}</p>}
 
       <section className="glass p-4 space-y-3">
-        <h2 className="text-xs uppercase tracking-widest text-muted">Add server</h2>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="text-xs uppercase tracking-widest text-muted">Add remote server</h2>
+          <div className="flex flex-wrap gap-1.5">
+            {PRESETS.map((p) => (
+              <button key={p.label} type="button" title={p.hint}
+                onClick={() => setF({ ...f, name: p.name, transport: p.transport, url: p.url })}
+                className="text-xs rounded-md border border-line px-2 py-0.5 text-muted hover:text-ink hover:border-cyan">
+                + {p.label}
+              </button>
+            ))}
+          </div>
+        </div>
         <div className="grid sm:grid-cols-2 gap-2">
-          <input placeholder="Name" value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} className={inp} />
-          <Select value={f.transport} onChange={(v) => setF({ ...f, transport: v })} options={[{ value: "streamable_http", label: "Streamable HTTP" }, { value: "sse", label: "SSE" }]} />
+          <input placeholder="Name (e.g. Render, Notion, Linear)" value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} className={inp} />
+          <Select value={f.transport} onChange={(v) => setF({ ...f, transport: v })} options={TRANSPORTS} />
           <input placeholder="https://server.example.com/mcp" value={f.url} onChange={(e) => setF({ ...f, url: e.target.value })} className={`${inp} mono sm:col-span-2`} />
-          <input type="password" placeholder="Bearer token (optional, stored encrypted)" value={f.bearer_token} onChange={(e) => setF({ ...f, bearer_token: e.target.value })} className={`${inp} sm:col-span-2`} />
+          <input type="password" placeholder="Bearer token (optional, stored encrypted)" value={f.bearer_token} onChange={(e) => setF({ ...f, bearer_token: e.target.value })} className={inp} />
+          <input type="number" min={5} max={300} placeholder="Timeout (s)" value={f.timeout_s} onChange={(e) => setF({ ...f, timeout_s: Number(e.target.value) })} className={inp} />
+        </div>
+        <div className="space-y-1.5">
+          <div className="flex items-center justify-between">
+            <span className="text-xs text-muted">Custom HTTP headers (optional, e.g. X-API-Key, x-goog-api-key)</span>
+            <button type="button" onClick={() => setHeaders([...headers, { key: "", value: "" }])} className="text-xs text-cyan flex items-center gap-1">
+              <Plus size={12} />Add header
+            </button>
+          </div>
+          {headers.map((h, i) => (
+            <div key={i} className="grid grid-cols-[1fr_1fr_auto] gap-2">
+              <input placeholder="Header name" value={h.key} onChange={(e) => setHeaders(headers.map((x, j) => j === i ? { ...x, key: e.target.value } : x))} className={`${inp} mono text-xs`} />
+              <input type="password" placeholder="Header value (stored encrypted)" value={h.value} onChange={(e) => setHeaders(headers.map((x, j) => j === i ? { ...x, value: e.target.value } : x))} className={`${inp} mono text-xs`} />
+              <button type="button" aria-label="Remove header" onClick={() => setHeaders(headers.filter((_, j) => j !== i))} className="text-err px-1"><X size={14} /></button>
+            </div>
+          ))}
         </div>
         <label className="text-xs flex gap-2 items-center"><input type="checkbox" checked={f.mode_only} onChange={(e) => setF({ ...f, mode_only: e.target.checked })} />Use only via explicit command/mode</label>
-        <div className="flex gap-2">
-          <button onClick={() => add.mutate()} disabled={!f.url} className="rounded-lg bg-cyan text-bg px-4 py-2 text-sm disabled:opacity-40">Add remote server</button>
+        <div className="flex flex-wrap gap-2">
+          <button onClick={() => add.mutate()} disabled={!f.url.trim() || add.isPending} className="rounded-lg bg-cyan text-bg px-4 py-2 text-sm disabled:opacity-40">
+            {add.isPending ? "Adding…" : "Add remote server"}
+          </button>
           <button onClick={() => addPlaywright.mutate()} disabled={list.some((s) => s.name === "Playwright")} className="glass px-4 py-2 text-sm disabled:opacity-40">+ Playwright (local browser)</button>
         </div>
       </section>
@@ -74,11 +168,45 @@ export default function McpHub() {
                 {s.status === "connected"
                   ? <button disabled={busy === s.id} onClick={() => act(s.id, "disconnect")} className="flex gap-1 items-center text-warn whitespace-nowrap"><PlugZap size={14} />Disconnect</button>
                   : <button disabled={busy === s.id} onClick={() => act(s.id, "connect")} className="flex gap-1 items-center text-cyan whitespace-nowrap"><Plug size={14} />{busy === s.id ? "Connecting…" : "Connect"}</button>}
+                <button disabled={busy === s.id} onClick={() => act(s.id, "test")} className="text-muted hover:text-ink whitespace-nowrap">Test</button>
                 <button aria-label="Rediscover" disabled={s.status !== "connected"} onClick={() => act(s.id, "discover-tools")} className="text-muted disabled:opacity-30"><RefreshCw size={14} /></button>
+                {s.transport !== "stdio" && <button aria-label="Edit" onClick={() => editing === s.id ? setEditing(null) : startEdit(s)} className="text-muted hover:text-ink"><Pencil size={14} /></button>}
                 <button aria-label="Delete" onClick={() => confirm(`Delete ${s.name}?`) && del.mutate(s.id)} className="text-err"><Trash2 size={14} /></button>
               </div>
             </div>
-            <div className="mono text-xs text-muted break-anywhere">{s.url ?? `${s.command} ${s.args.join(" ")}`} · {s.tools} tools ({s.enabled_tools} enabled){s.has_auth && " · auth set"}</div>
+            <div className="mono text-xs text-muted break-anywhere">
+              {s.url ?? `${s.command} ${s.args.join(" ")}`} · {s.tools} tools ({s.enabled_tools} enabled)
+              {s.has_auth && ` · auth set${s.header_keys?.length ? ` (${s.header_keys.join(", ")})` : ""}`}
+            </div>
+            {editing === s.id && (
+              <div className="border-t border-line pt-3 space-y-2">
+                <div className="grid sm:grid-cols-2 gap-2">
+                  <input placeholder="Name" value={ef.name} onChange={(e) => setEf({ ...ef, name: e.target.value })} className={inp} />
+                  <Select value={ef.transport} onChange={(v) => setEf({ ...ef, transport: v })} options={TRANSPORTS} />
+                  <input placeholder="https://server.example.com/mcp" value={ef.url} onChange={(e) => setEf({ ...ef, url: e.target.value })} className={`${inp} mono sm:col-span-2`} />
+                  <input type="password" placeholder="New Bearer token (leave blank to keep existing)" value={ef.bearer_token} onChange={(e) => setEf({ ...ef, bearer_token: e.target.value })} className={inp} />
+                  <input type="number" min={5} max={300} placeholder="Timeout (s)" value={ef.timeout_s} onChange={(e) => setEf({ ...ef, timeout_s: Number(e.target.value) })} className={inp} />
+                </div>
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs text-muted">Replace custom headers (optional)</span>
+                    <button type="button" onClick={() => setEHeaders([...eHeaders, { key: "", value: "" }])} className="text-xs text-cyan flex items-center gap-1"><Plus size={12} />Add header</button>
+                  </div>
+                  {eHeaders.map((h, i) => (
+                    <div key={i} className="grid grid-cols-[1fr_1fr_auto] gap-2">
+                      <input placeholder="Header name" value={h.key} onChange={(e) => setEHeaders(eHeaders.map((x, j) => j === i ? { ...x, key: e.target.value } : x))} className={`${inp} mono text-xs`} />
+                      <input type="password" placeholder="Header value" value={h.value} onChange={(e) => setEHeaders(eHeaders.map((x, j) => j === i ? { ...x, value: e.target.value } : x))} className={`${inp} mono text-xs`} />
+                      <button type="button" onClick={() => setEHeaders(eHeaders.filter((_, j) => j !== i))} className="text-err px-1"><X size={14} /></button>
+                    </div>
+                  ))}
+                </div>
+                <label className="text-xs flex gap-2 items-center"><input type="checkbox" checked={ef.mode_only} onChange={(e) => setEf({ ...ef, mode_only: e.target.checked })} />Use only via explicit command/mode</label>
+                <div className="flex gap-2">
+                  <button onClick={() => saveEdit.mutate(s.id)} disabled={!ef.url.trim() || saveEdit.isPending} className="rounded-lg bg-cyan text-bg px-3 py-1 text-xs flex items-center gap-1 disabled:opacity-40"><Check size={12} />Save</button>
+                  <button onClick={() => setEditing(null)} className="glass px-3 py-1 text-xs">Cancel</button>
+                </div>
+              </div>
+            )}
             {s.last_error && <p className="text-xs text-err">{s.last_error}</p>}
             {s.tools > 0 && <button onClick={() => setOpen(open === s.id ? null : s.id)} className="text-xs text-cyan">{open === s.id ? "Hide tools" : "Show tools"}</button>}
             {open === s.id && <Tools server={s} onChange={refresh} />}
