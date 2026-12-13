@@ -19,13 +19,6 @@ async function nativeDownload(id: string, fmt: string, topic: string) {
   if (!res.ok) throw new Error(`Download failed (HTTP ${res.status}).`);
   const name = `${(topic.replace(/[^A-Za-z0-9]+/g, "_").replace(/^_|_$/g, "") || "research_paper").slice(0, 50)}.${fmt}`;
   const blob = new Blob([await res.arrayBuffer()], { type: MIME[fmt] });  // typed blob => browser keeps the type
-  const w = window as unknown as { showSaveFilePicker?: (o: object) => Promise<{ createWritable: () => Promise<{ write: (b: Blob) => Promise<void>; close: () => Promise<void> }> }> };
-  if (w.showSaveFilePicker) {  // Chrome/Edge: real save dialog with the exact filename + extension
-    try {
-      const h = await w.showSaveFilePicker({ suggestedName: name, types: [{ description: fmt.toUpperCase(), accept: { [MIME[fmt]]: [`.${fmt}`] } }] });
-      const wr = await h.createWritable(); await wr.write(blob); await wr.close(); return;
-    } catch (e) { if ((e as Error).name === "AbortError") return; }
-  }
   const obj = URL.createObjectURL(blob);
   const a = document.createElement("a"); a.href = obj; a.download = name; a.style.display = "none";
   document.body.appendChild(a); a.click(); a.remove();

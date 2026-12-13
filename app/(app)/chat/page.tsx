@@ -2,10 +2,9 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowUp, Archive, BookOpen, Check, Copy, Globe, Plug, ShieldCheck, Menu, PanelLeftClose, PanelLeftOpen, Zap, MoreHorizontal, Pencil, Pin, Plus, RefreshCw, Search, Square, Trash2 } from "lucide-react";
+import { ArrowUp, Archive, BookOpen, Check, Copy, Globe, ShieldCheck, Menu, PanelLeftClose, PanelLeftOpen, Zap, MoreHorizontal, Pencil, Pin, Plus, RefreshCw, Search, Square, Trash2 } from "lucide-react";
 import { api } from "@/lib/api";
 import { streamChat } from "@/lib/sse";
-import { ToolsMenu } from "@/components/chat/ToolsMenu";
 import { Stats, UsageInfo } from "@/components/chat/UsageInfo";
 import { Markdown } from "@/components/chat/Markdown";
 import { Logo } from "@/components/brand/Logo";
@@ -38,16 +37,9 @@ export default function ChatPage() {
   const [browse, setBrowse] = useState(false);
   const [menu, setMenu] = useState<string | null>(null);
   const [rag, setRag] = useState(false);
-  const [mcpOn, setMcpOn] = useState(true);
-  const [toolLog, setToolLog] = useState<{ id: string; tool: string; args: unknown; state: "running" | "waiting" | "ok" | "failed"; preview?: string; ms?: number; t0: number }[]>([]);
-  const [tick, setTick] = useState(0);
-  useEffect(() => { if (!busy) return; const i = setInterval(() => setTick((x) => x + 1), 1000); return () => clearInterval(i); }, [busy]);
   const [approval, setApproval] = useState<{ approval_id: string; id: string; tool: string; args: unknown; description?: string } | null>(null);
-  const servers = useQuery({ queryKey: ["mcp-servers"], queryFn: () => api<{ enabled: boolean; enabled_tools: number }[]>("/api/mcp/servers"), retry: false });
-  const mcpTools = (servers.data ?? []).filter((s) => s.enabled).reduce((a, s) => a + s.enabled_tools, 0);
   async function answer(approve: boolean) {
     const a = approval; if (!a) return; setApproval(null);
-    setToolLog((l) => l.map((t) => (t.id === a.id ? { ...t, state: approve ? "running" : "failed", preview: approve ? undefined : "Denied by you" } : t)));
     try { await api("/api/chat/approve", { method: "POST", body: JSON.stringify({ approval_id: a.approval_id, approve }) }); } catch (e) { setErr((e as Error).message); }
   }
   const [streaming, setStreaming] = useState(true);
@@ -64,14 +56,61 @@ export default function ChatPage() {
   const area = useRef<HTMLTextAreaElement>(null);
 
   const convs = useQuery({ queryKey: ["convs"], queryFn: () => api<Conv[]>("/api/conversations") });
+  const jobs = useQuery({
+    queryKey: ["chat-jobs"],
+    queryFn: () => api<{ conversation_id: string; running: boolean; status: string }[]>("/api/chat/jobs"),
+    refetchInterval: 3000,
+  });
+  const runningSet = useMemo(() => new Set((jobs.data ?? []).filter((j) => j.running).map((j) => j.conversation_id)), [jobs.data]);
   const avail = useQuery({ queryKey: ["avail"], queryFn: () => api<Avail>("/api/models/available") });
   const options = useMemo(() => (avail.data ?? []).flatMap((p) => p.models.map((m) => ({ key: `${p.provider_id}|${m.id}`, provider: p.provider, id: m.id, pricing: m.pricing }))), [avail.data]);
   useEffect(() => { if (!sel && options[0]) setSel(options[0].key); }, [options, sel]);
   useEffect(() => { bottom.current?.scrollIntoView({ behavior: "smooth" }); }, [msgs]);
   useEffect(() => { const a = area.current; if (a) { a.style.height = "auto"; a.style.height = Math.min(a.scrollHeight, 200) + "px"; } }, [input]);
+  useEffect(() => {
+    if (!cid || !busy || abort.current) return;
+    const t = setInterval(async () => {
+      const j = await api<{ running: boolean; status: string }>(`/api/chat/jobs/${cid}`).catch(() => null);
+      if (!j) return;
+      if (j.running) { setStatus(j.status || "Running in background…"); return; }
+      setBusy(false); setStatus("");
+      setMsgs(await api<Msg[]>(`/api/conversations/${cid}/messages`));
+      qc.invalidateQueries({ queryKey: ["chat-jobs"] });
+      qc.invalidateQueries({ queryKey: ["convs"] });
+    }, 2000);
+    return () => clearInterval(t);
+  }, [cid, busy, qc]);
 
-  async function open(id: string) { epoch.current++; if (window.innerWidth < 1024) toggleRail(false); setCid(id); setErr(""); setStatus(""); setMsgs(await api<Msg[]>(`/api/conversations/${id}/messages`)); }
-  const newChat = () => { epoch.current++; abort.current?.abort(); setCid(null); setMsgs([]); setErr(""); setStatus(""); setInput(""); setEditing(null); setBusy(false); area.current?.focus(); };
+  async function open(id: string) {
+    epoch.current++;
+    abort.current?.abort();
+    abort.current = null;
+    if (window.innerWidth < 1024) toggleRail(false);
+    setCid(id); setErr(""); setApproval(null); setEditing(null);
+    const [loaded, j] = await Promise.all([
+      api<Msg[]>(`/api/conversations/${id}/messages`),
+      api<{ running: boolean; status: string }>(`/api/chat/jobs/${id}`).catch(() => ({ running: false, status: "" })),
+    ]);
+    setMsgs(loaded);
+    setBusy(j.running);
+    setStatus(j.running ? (j.status || "Running in background…") : "");
+  }
+  const newChat = () => {
+    epoch.current++;
+    abort.current?.abort();
+    abort.current = null;
+    setCid(null); setMsgs([]); setErr(""); setStatus(""); setInput(""); setEditing(null); setBusy(false); setApproval(null);
+    qc.invalidateQueries({ queryKey: ["chat-jobs"] });
+    area.current?.focus();
+  };
+  async function stopCurrent() {
+    if (cid) await api(`/api/chat/jobs/${cid}/stop`, { method: "POST" }).catch(() => null);
+    abort.current?.abort();
+    abort.current = null;
+    setBusy(false);
+    setStatus("Stopped");
+    qc.invalidateQueries({ queryKey: ["chat-jobs"] });
+  }
   useEffect(() => {  // sidebar "New Chat" button (works even when already on /chat)
     const h = () => newChat();
     window.addEventListener("orbit:new-chat", h);
@@ -87,19 +126,19 @@ export default function ChatPage() {
     if (!id) { const c = await api<Conv>("/api/conversations", { method: "POST", body: "{}" }); id = c.id; setCid(id); }
     const [provider_id, model] = sel.split("|");
     const ep = epoch.current;
-    setBusy(true); setErr(""); setStatus("Thinking…"); setToolLog([]); setApproval(null);
+    setBusy(true); setErr(""); setStatus("Thinking…"); setApproval(null);
     const keep = truncateFrom ? msgs.slice(0, msgs.findIndex((m) => m.id === truncateFrom)) : msgs;
     setMsgs([...keep, ...(content ? [{ id: "tmp-u", role: "user" as const, content }] : []), { id: "tmp-a", role: "assistant", content: "", model }]);
     abort.current = new AbortController();
     try {
-      await streamChat({ conversation_id: id, provider_id, model, content, truncate_from: truncateFrom, browse, rag, stream: streaming, mcp: mcpOn }, (ev, d) => {
+      await streamChat({ conversation_id: id, provider_id, model, content, truncate_from: truncateFrom, browse, rag, stream: streaming, mcp: true }, (ev, d) => {
         if (ev === "chat.web_search.started") setStatus("Searching the web…");
         if (ev === "chat.browse.started") setStatus(`Opening ${new URL(d.url).hostname}…`);
         if (ev === "chat.browse.page") setStatus(`Read ${d.title.slice(0, 40)}`);
         if (ev === "chat.browse.error") setStatus(`Browse: ${d.message}`);
-        if (ev === "chat.tool.call") { setToolLog((l) => [...l, { id: d.id, tool: d.tool, args: d.args, state: "running", t0: Date.now() }]); setStatus(`Calling ${d.tool}…`); }
-        if (ev === "chat.tool.approval") { setApproval(d); setToolLog((l) => l.map((t) => (t.id === d.id ? { ...t, state: "waiting" } : t))); setStatus("Waiting for your approval…"); }
-        if (ev === "chat.tool.result") { setApproval(null); setToolLog((l) => l.map((t) => (t.id === d.id ? { ...t, state: d.ok ? "ok" : "failed", preview: d.preview, ms: d.ms } : t))); }
+        if (ev === "chat.tool.call") { setStatus("Working in background…"); }
+        if (ev === "chat.tool.approval") { setApproval(d); setStatus("Waiting for your approval…"); }
+        if (ev === "chat.tool.result") { setApproval(null); }
         if (ev === "chat.tool.error") setErr(d.message);
         if (ev === "chat.model_selected") setStatus(`Using ${d.model}`);
         if (ev === "chat.response.delta") { setStatus("Writing…"); setMsgs((m) => m.map((x) => (x.id === "tmp-a" ? { ...x, content: x.content + d.text } : x))); }
@@ -108,7 +147,9 @@ export default function ChatPage() {
       }, abort.current.signal);
     } catch (e) { if ((e as Error).name !== "AbortError") setErr((e as Error).message); }
     qc.invalidateQueries({ queryKey: ["convs"] });
+    qc.invalidateQueries({ queryKey: ["chat-jobs"] });
     if (ep !== epoch.current) return;  // user moved to another chat meanwhile
+    abort.current = null;
     setBusy(false);
     setMsgs(await api<Msg[]>(`/api/conversations/${id}/messages`));
   }
@@ -138,7 +179,11 @@ export default function ChatPage() {
           {!convs.isLoading && list.length === 0 && <p className="text-xs text-muted px-2">{tab === "archived" ? "No archived chats." : "No chats yet."}</p>}
           {list.map((c) => (
             <div key={c.id} className={`relative group flex items-center rounded-lg ${c.id === cid ? "bg-white/10" : "hover:bg-white/5"}`}>
-              <button onClick={() => open(c.id)} className="flex-1 min-w-0 text-left px-3 py-2 text-sm truncate">{c.pinned && <Pin size={11} className="inline mr-1 text-cyan" />}{c.title}</button>
+              <button onClick={() => open(c.id)} className="flex-1 min-w-0 text-left px-3 py-2 text-sm truncate flex items-center gap-1.5">
+                {runningSet.has(c.id) && <span title="Running in background" className="size-1.5 rounded-full bg-cyan animate-pulse shrink-0" />}
+                {c.pinned && <Pin size={11} className="inline shrink-0 text-cyan" />}
+                <span className="truncate">{c.title}</span>
+              </button>
               <button aria-label="Chat options" onClick={() => setMenu(menu === c.id ? null : c.id)} className="px-2 text-muted opacity-0 group-hover:opacity-100"><MoreHorizontal size={16} /></button>
               {menu === c.id && (
                 <div className="absolute right-1 top-9 z-20 w-40 rounded-xl border border-line bg-card p-1 shadow-xl text-sm" onMouseLeave={() => setMenu(null)}>
@@ -197,28 +242,16 @@ export default function ChatPage() {
                     </div>)}
                 </div>
               </div>))}
-            {(busy || approval) && toolLog.length > 0 && (
-              <div className="space-y-2 pl-10">
-                {toolLog.map((t) => (
-                  <div key={t.id} className="rounded-xl border border-line bg-card px-3 py-2 text-[0.8125rem]">
-                    <div className="flex items-center gap-2">
-                      <Plug size={14} className="text-cyan shrink-0" />
-                      <span className="truncate font-medium">{t.tool}</span>
-                      <span className={`ml-auto shrink-0 text-xs ${t.state === "ok" ? "text-ok" : t.state === "failed" ? "text-err" : "text-warn"}`}>
-                        {t.state === "running" ? `running… ${Math.max(0, Math.round((Date.now() - t.t0) / 1000) + 0 * tick)}s` : t.state === "waiting" ? "needs approval" : t.state === "ok" ? `done${t.ms ? ` · ${t.ms}ms` : ""}` : "failed"}</span>
-                    </div>
-                    <pre className="mt-1 mono text-xs text-muted whitespace-pre-wrap break-all max-h-20 overflow-hidden">{JSON.stringify(t.args)}</pre>
-                    {t.preview && <p className="mt-1 text-xs text-muted line-clamp-2">{t.preview}</p>}
-                  </div>))}
-                {approval && (
-                  <div className="rounded-xl border border-warn/40 bg-warn/10 p-3 space-y-2">
-                    <div className="flex items-center gap-2 text-sm"><ShieldCheck size={16} className="text-warn" />Allow Orbit to run <b>{approval.tool}</b>?</div>
-                    {approval.description && <p className="text-xs text-muted">{approval.description}</p>}
-                    <div className="flex gap-2">
-                      <button onClick={() => answer(true)} className="rounded-lg bg-cyan text-bg px-3 py-1.5 text-sm font-medium hover:brightness-110">Approve</button>
-                      <button onClick={() => answer(false)} className="rounded-lg border border-line px-3 py-1.5 text-sm text-muted hover:text-fg hover:bg-white/5">Deny</button>
-                    </div>
-                  </div>)}
+            {approval && (
+              <div className="pl-10">
+                <div className="rounded-xl border border-warn/40 bg-warn/10 p-3 space-y-2">
+                  <div className="flex items-center gap-2 text-sm"><ShieldCheck size={16} className="text-warn" />Allow Orbit to run <b>{approval.tool}</b>?</div>
+                  {approval.description && <p className="text-xs text-muted">{approval.description}</p>}
+                  <div className="flex gap-2">
+                    <button onClick={() => answer(true)} className="rounded-lg bg-cyan text-bg px-3 py-1.5 text-sm font-medium hover:brightness-110">Approve</button>
+                    <button onClick={() => answer(false)} className="rounded-lg border border-line px-3 py-1.5 text-sm text-muted hover:text-fg hover:bg-white/5">Deny</button>
+                  </div>
+                </div>
               </div>)}
             <div ref={bottom} />
           </div>
@@ -231,14 +264,14 @@ export default function ChatPage() {
             {err && <p role="alert" className="text-sm text-err">{err}</p>}
             <div className="rounded-2xl border border-line bg-card shadow-lg shadow-black/20 focus-within:border-cyan/50 focus-within:ring-4 focus-within:ring-cyan/10 transition">
               <textarea ref={area} value={input} onChange={(e) => setInput(e.target.value)} rows={1} placeholder="Message Orbit…"
-                onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(); } if (e.key === "Escape") abort.current?.abort(); }}
+                onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(); } if (e.key === "Escape") stopCurrent(); }}
                 className="w-full resize-none bg-transparent px-4 pt-3.5 pb-1.5 text-[0.95rem] leading-relaxed outline-none placeholder:text-muted/60 max-h-52" />
               {/* Row 1: model picker + send. Kept separate from the toggles so neither can overflow on phones. */}
               <div className="flex items-center gap-1.5 px-2.5">
                 <Select up ghost ariaLabel="Model" value={sel} onChange={setSel} className="flex-1 min-w-0 sm:max-w-64" placeholder="No models" searchable={options.length > 8}
                   options={options.map((o) => ({ value: o.key, label: o.id, hint: o.provider, group: o.provider }))} />
                 {cur && <span className={`hidden sm:inline-block shrink-0 rounded-full border border-current/30 px-2 py-0.5 text-[0.6875rem] capitalize ${PRICE[cur.pricing]}`}>{cur.pricing === "free-tier" ? "free tier" : cur.pricing}</span>}
-                {busy ? <button aria-label="Stop" onClick={() => abort.current?.abort()} className="ml-auto size-9 shrink-0 rounded-xl bg-err/15 text-err grid place-items-center hover:bg-err/25 transition"><Square size={14} /></button>
+                {busy ? <button aria-label="Stop" onClick={stopCurrent} className="ml-auto size-9 shrink-0 rounded-xl bg-err/15 text-err grid place-items-center hover:bg-err/25 transition"><Square size={14} /></button>
                   : <button aria-label="Send" onClick={() => send()} disabled={!input.trim()} className="ml-auto size-9 shrink-0 rounded-xl bg-cyan text-bg grid place-items-center hover:brightness-110 transition disabled:opacity-30 disabled:hover:brightness-100"><ArrowUp size={17} /></button>}
               </div>
               {/* Row 2: tool toggles wrap onto as many lines as needed. */}
@@ -247,7 +280,6 @@ export default function ChatPage() {
                   className={`h-9 flex items-center gap-1.5 rounded-lg px-2.5 text-[0.8125rem] border transition ${browse ? "border-cyan/40 text-cyan bg-cyan/10" : "border-transparent text-muted bg-white/[0.04] hover:bg-white/[0.08] hover:text-fg"}`}><Globe size={15} />Browse</button>
                 <button type="button" aria-pressed={streaming} onClick={() => setStreaming(!streaming)} title={streaming ? "Streaming on: words appear as they are written" : "Streaming off: the full reply appears at once"}
                   className={`h-9 flex items-center gap-1.5 rounded-lg px-2.5 text-[0.8125rem] border transition ${streaming ? "border-cyan/40 text-cyan bg-cyan/10" : "border-transparent text-muted bg-white/[0.04] hover:bg-white/[0.08] hover:text-fg"}`}><Zap size={15} />Streaming</button>
-                <ToolsMenu on={mcpOn} setOn={setMcpOn} count={mcpTools} />
                 <button type="button" aria-pressed={rag} onClick={() => setRag(!rag)} title="Search your knowledge base (hybrid vector + keyword) when relevant"
                   className={`h-9 flex items-center gap-1.5 rounded-lg px-2.5 text-[0.8125rem] border transition ${rag ? "border-cyan/40 text-cyan bg-cyan/10" : "border-transparent text-muted bg-white/[0.04] hover:bg-white/[0.08] hover:text-fg"}`}><BookOpen size={15} />Knowledge</button>
               </div>
