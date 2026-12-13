@@ -115,7 +115,7 @@ export default function McpHub() {
     onError: (e: Error) => setErr(e.message),
   });
   const addPlaywright = useMutation({
-    mutationFn: () => api("/api/mcp/servers", { method: "POST", body: JSON.stringify({ name: "Playwright", description: "Browser automation. Only runs via /browser command or Browser mode.", transport: "stdio", command: "npx", args: ["-y", "@playwright/mcp@latest", "--headless"], mode_only: true, timeout_s: 120 }) }),
+    mutationFn: () => api("/api/mcp/servers", { method: "POST", body: JSON.stringify({ name: "Playwright", description: "Browser automation via @playwright/mcp.", transport: "stdio", command: "npx", args: ["-y", "@playwright/mcp@latest", "--headless"], mode_only: false, timeout_s: 120 }) }),
     onSuccess: refresh, onError: (e: Error) => setErr(e.message) });
   const del = useMutation({ mutationFn: (id: string) => api(`/api/mcp/servers/${id}`, { method: "DELETE" }), onSuccess: refresh });
 
@@ -210,7 +210,13 @@ export default function McpHub() {
           <div key={s.id} className="glass p-4 space-y-2">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex flex-wrap items-center gap-2 min-w-0"><span className={`size-2 shrink-0 rounded-full ${dot[s.status]}`} /><span className="font-medium truncate">{s.name}</span>
-                <span className="mono text-xs text-muted">{s.transport}</span>{s.mode_only && <span className="text-[0.685rem] border border-violet/50 text-violet rounded px-1 whitespace-nowrap">command/mode only</span>}</div>
+                <span className="mono text-xs text-muted">{s.transport}</span>
+                <button type="button" onClick={async () => { await api(`/api/mcp/servers/${s.id}`, { method: "PATCH", body: JSON.stringify({ mode_only: !s.mode_only }) }); refresh(); }}
+                  title={s.mode_only ? "Currently restricted to command/mode only — click to allow in normal Chat" : "Active in normal Chat — click to restrict"}
+                  className={`text-[0.685rem] rounded px-1.5 py-0.5 border whitespace-nowrap transition ${s.mode_only ? "border-violet/50 text-violet bg-violet/10" : "border-ok/40 text-ok bg-ok/10"}`}>
+                  {s.mode_only ? "command/mode only (click to enable in chat)" : "active in chat"}
+                </button>
+              </div>
               <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-xs">
                 {s.status === "connected"
                   ? <button disabled={busy === s.id} onClick={() => act(s.id, "disconnect")} className="flex gap-1 items-center text-warn whitespace-nowrap"><PlugZap size={14} />Disconnect</button>
@@ -275,9 +281,19 @@ function Tools({ server, onChange }: { server: Server; onChange: () => void }) {
   const { data } = useQuery({ queryKey: ["mcp-tools", server.id], queryFn: () => api<Tool[]>(`/api/mcp/servers/${server.id}/tools`) });
   const [args, setArgs] = useState<Record<string, string>>({});
   const [res, setRes] = useState<Record<string, string>>({});
+  const [bulkBusy, setBulkBusy] = useState(false);
+  const [bulkMsg, setBulkMsg] = useState("");
   const qc = useQueryClient();
   async function patch(t: Tool, b: object) { await api(`/api/mcp/tools/${t.id}`, { method: "PATCH", body: JSON.stringify(b) }); qc.invalidateQueries({ queryKey: ["mcp-tools", server.id] }); onChange(); }
-  async function bulk(b: object) { await api(`/api/mcp/servers/${server.id}/tools/bulk`, { method: "POST", body: JSON.stringify(b) }); qc.invalidateQueries({ queryKey: ["mcp-tools", server.id] }); onChange(); }
+  async function bulk(b: object, label: string) {
+    setBulkBusy(true); setBulkMsg("");
+    try {
+      await api(`/api/mcp/servers/${server.id}/tools/bulk`, { method: "POST", body: JSON.stringify(b) });
+      await qc.invalidateQueries({ queryKey: ["mcp-tools", server.id] });
+      onChange();
+      setBulkMsg(`✓ ${label}`);
+    } finally { setBulkBusy(false); }
+  }
   async function run(t: Tool) {
     let a: object = {};
     try { a = args[t.id] ? JSON.parse(args[t.id]) : {}; } catch { setRes({ ...res, [t.id]: "Arguments must be valid JSON." }); return; }
@@ -286,14 +302,38 @@ function Tools({ server, onChange }: { server: Server; onChange: () => void }) {
     catch (e) { setRes({ ...res, [t.id]: (e as Error).message }); }
     onChange();
   }
+  const allEnabled = !!data?.length && data.every((t) => t.enabled);
+  const allDisabled = !!data?.length && data.every((t) => !t.enabled);
+  const allAuto = !!data?.length && data.every((t) => !t.requires_approval);
+  const allApproval = !!data?.length && data.every((t) => t.requires_approval);
+  const autoCount = data?.filter((t) => !t.requires_approval).length ?? 0;
+
   return (
     <div className="divide-y divide-line border-t border-line">
       {!!data?.length && (
-        <div className="py-2 flex flex-wrap gap-2 text-xs">
-          <button type="button" onClick={() => bulk({ enabled: true })} className="glass px-2.5 py-1 text-cyan">Enable all</button>
-          <button type="button" onClick={() => bulk({ enabled: false })} className="glass px-2.5 py-1 text-muted">Disable all</button>
-          <button type="button" onClick={() => bulk({ requires_approval: false })} className="glass px-2.5 py-1 text-muted">Auto-run all</button>
-          <button type="button" onClick={() => bulk({ requires_approval: true })} className="glass px-2.5 py-1 text-muted">Require approval</button>
+        <div className="py-2.5 flex flex-wrap items-center gap-2 text-xs">
+          <div className="inline-flex rounded-lg border border-line overflow-hidden">
+            <button type="button" disabled={bulkBusy} onClick={() => bulk({ enabled: true }, "All tools enabled")}
+              className={`px-2.5 py-1 transition disabled:opacity-50 ${allEnabled ? "bg-cyan/15 text-cyan font-medium" : "text-muted hover:text-fg"}`}>
+              Enable all ({data.filter((t) => t.enabled).length}/{data.length})
+            </button>
+            <button type="button" disabled={bulkBusy} onClick={() => bulk({ enabled: false }, "All tools disabled")}
+              className={`px-2.5 py-1 border-l border-line transition disabled:opacity-50 ${allDisabled ? "bg-white/10 text-fg font-medium" : "text-muted hover:text-fg"}`}>
+              Disable all
+            </button>
+          </div>
+          <div className="inline-flex rounded-lg border border-line overflow-hidden">
+            <button type="button" disabled={bulkBusy} onClick={() => bulk({ requires_approval: false }, "All tools set to Auto-run")}
+              className={`px-2.5 py-1 transition disabled:opacity-50 ${allAuto ? "bg-ok/15 text-ok font-medium" : "text-muted hover:text-fg"}`}>
+              Auto-run all ({autoCount}/{data.length})
+            </button>
+            <button type="button" disabled={bulkBusy} onClick={() => bulk({ requires_approval: true }, "All tools set to Require approval")}
+              className={`px-2.5 py-1 border-l border-line transition disabled:opacity-50 ${allApproval ? "bg-warn/15 text-warn font-medium" : "text-muted hover:text-fg"}`}>
+              Require approval
+            </button>
+          </div>
+          {bulkBusy && <span className="text-muted">Updating…</span>}
+          {!bulkBusy && bulkMsg && <span className="text-ok">{bulkMsg}</span>}
         </div>
       )}
       {data?.map((t) => (
