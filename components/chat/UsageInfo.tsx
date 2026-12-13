@@ -57,7 +57,7 @@ function Panel({ s, onClose, anchor }: { s: Stats; onClose: () => void; anchor: 
         <div><div className="font-medium">How this answer was made</div><div className="text-xs text-muted truncate">{s.models.join(", ") || "-"}</div></div>
         <button aria-label="Close" onClick={onClose} className="text-muted hover:text-fg"><X size={16} /></button>
       </div>
-      <div className="grid grid-cols-3 gap-2">
+      <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
         <Tile label="LLM calls" value={s.ai_calls} />
         <Tile label="Input tokens" value={fmt(s.input_tokens)} />
         <Tile label="Output tokens" value={fmt(s.output_tokens)} />

@@ -21,8 +21,10 @@ export function Select({ value, onChange, options, ariaLabel, placeholder = "Sel
   useEffect(() => {
     if (!open) return;
     const away = (e: MouseEvent) => { if (!root.current?.contains(e.target as Node)) setOpen(false); };
+    const esc = (e: KeyboardEvent) => { if (e.key === "Escape") setOpen(false); };
     document.addEventListener("mousedown", away);
-    return () => document.removeEventListener("mousedown", away);
+    document.addEventListener("keydown", esc);
+    return () => { document.removeEventListener("mousedown", away); document.removeEventListener("keydown", esc); };
   }, [open]);
   useEffect(() => { setHi(Math.max(0, shown.findIndex((o) => o.value === value))); }, [open, q]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { list.current?.querySelector<HTMLElement>(`[data-i="${hi}"]`)?.scrollIntoView({ block: "nearest" }); }, [hi, open]);
@@ -43,7 +45,7 @@ export function Select({ value, onChange, options, ariaLabel, placeholder = "Sel
         <ChevronDown size={15} className={`shrink-0 text-muted transition-transform ${open ? "rotate-180" : ""}`} />
       </button>
       {open && (
-        <div role="listbox" className={`absolute z-50 min-w-full w-max max-w-[min(26rem,90vw)] rounded-xl border border-line bg-card shadow-2xl shadow-black/50 overflow-hidden ${up ? "bottom-full mb-1.5" : "top-full mt-1.5"}`}>
+        <div role="listbox" className={`absolute z-50 min-w-full w-max max-w-[min(26rem,calc(100vw-1.5rem))] rounded-xl border border-line bg-card shadow-2xl shadow-black/50 overflow-hidden ${up ? "bottom-full mb-1.5" : "top-full mt-1.5"}`}>
           {showSearch && (
             <div className="relative border-b border-line">
               <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-muted" />
@@ -57,7 +59,7 @@ export function Select({ value, onChange, options, ariaLabel, placeholder = "Sel
                 <div key={o.value}>
                   {head && <div className="px-3 pt-2 pb-1 text-[0.7475rem] font-medium uppercase tracking-wider text-muted/70">{head}</div>}
                   <button type="button" role="option" aria-selected={o.value === value} data-i={i} onMouseEnter={() => setHi(i)} onClick={() => pick(o.value)}
-                    className={`w-full flex items-center gap-2 px-3 h-[2.4rem] text-sm text-left ${i === hi ? "bg-white/[0.07]" : ""} ${o.value === value ? "text-cyan" : "text-fg"}`}>
+                    className={`w-full flex items-center gap-2 px-3 h-11 sm:h-[2.4rem] text-sm text-left ${i === hi ? "bg-white/[0.07]" : ""} ${o.value === value ? "text-cyan" : "text-fg"}`}>
                     <span className="truncate flex-1">{o.label}</span>
                     {o.hint && <span className="text-[0.7475rem] text-muted shrink-0">{o.hint}</span>}
                     {o.value === value && <Check size={14} className="shrink-0" />}

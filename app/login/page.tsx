@@ -42,10 +42,10 @@ export default function LoginPage() {
   ];
   return (
     <div className="min-h-screen grid lg:grid-cols-2">
-      <aside className="hidden lg:flex flex-col justify-between p-12 border-r border-line bg-bg2">
+      <aside className="hidden lg:flex flex-col justify-between p-10 xl:p-12 border-r border-line bg-bg2">
         <div className="flex items-center gap-3"><Logo size={36} /><span className="text-lg font-semibold tracking-tight">Orbit AI</span></div>
         <div className="space-y-8 max-w-md">
-          <h2 className="text-4xl font-semibold leading-tight tracking-tight">Everything your AI needs, <span className="text-cyan">in one orbit.</span></h2>
+          <h2 className="text-3xl xl:text-4xl font-semibold leading-tight tracking-tight">Everything your AI needs, <span className="text-cyan">in one orbit.</span></h2>
           <ul className="space-y-5">
             {features.map(([t, d]) => (
               <li key={t} className="flex gap-3"><span className="mt-2 size-1.5 rounded-full bg-cyan shrink-0" />
@@ -54,9 +54,9 @@ export default function LoginPage() {
         </div>
         <p className="text-xs text-muted">Orbit AI · Your data stays in your own database.</p>
       </aside>
-      <main className="grid place-items-center p-6">
+      <main className="grid place-items-center p-5 sm:p-6 min-h-dvh-screen safe-b">
         <form onSubmit={handleSubmit(onSubmit)} className="w-full max-w-sm space-y-5">
-          <div className="lg:hidden flex items-center gap-3 mb-2"><Logo size={36} /><span className="text-lg font-semibold tracking-tight">Orbit AI</span></div>
+          <div className="lg:hidden flex items-center gap-3 mb-2"><Logo size={34} /><span className="text-lg font-semibold tracking-tight">Orbit AI</span></div>
           <div>
             <h1 className="text-2xl font-semibold tracking-tight">{mode === "login" ? "Welcome back" : "Create your account"}</h1>
             <p className="text-sm text-muted mt-1">{mode === "login" ? "Log in to continue to your workspace." : "Start with a private workspace in seconds."}</p>

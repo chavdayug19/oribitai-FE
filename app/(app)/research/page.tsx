@@ -81,7 +81,7 @@ export default function ResearchPage() {
   return (
     <div className="grid lg:grid-cols-[1fr_16rem] gap-4">
       <div className="space-y-4 min-w-0">
-        <div><h1 className="text-2xl font-semibold flex items-center gap-2"><FlaskConical size={22} />Research Mode</h1>
+        <div><h1 className="text-xl sm:text-2xl font-semibold flex items-center gap-2"><FlaskConical size={22} />Research Mode</h1>
           <p className="text-sm text-muted">Planner → parallel researcher agents (Tavily web search) → writer → reviewer. Every citation is a real fetched source.</p></div>
         <section className="glass p-4 space-y-3">
           <textarea value={topic} onChange={(e) => setTopic(e.target.value)} rows={2} placeholder="Research topic, e.g. “Impact of retrieval-augmented generation on enterprise search”" className={`${inp} w-full`} />
@@ -89,13 +89,20 @@ export default function ResearchPage() {
             <label className="text-xs text-muted flex items-center gap-2">Agents
               <Select className="w-20" value={String(agents)} onChange={(v) => setAgents(+v)} options={[1, 2, 3, 4, 5, 6].map((n) => ({ value: String(n), label: String(n) }))} /></label>
             <label className="text-xs text-muted flex items-center gap-2">Format
-              <Select className="w-36" value={style} onChange={setStyle} options={[["ieee", "IEEE"], ["apa", "APA 7"], ["mla", "MLA 9"], ["harvard", "Harvard"], ["chicago", "Chicago"], ["vancouver", "Vancouver"], ["acm", "ACM"], ["springer", "Springer"]].map(([k, l]) => ({ value: k, label: l }))} /></label>
+              <Select className="w-32 sm:w-36" value={style} onChange={setStyle} options={[["ieee", "IEEE"], ["apa", "APA 7"], ["mla", "MLA 9"], ["harvard", "Harvard"], ["chicago", "Chicago"], ["vancouver", "Vancouver"], ["acm", "ACM"], ["springer", "Springer"]].map(([k, l]) => ({ value: k, label: l }))} /></label>
             {busy ? <button onClick={() => abort.current?.abort()} className="rounded-lg bg-err/20 text-err px-4 py-2 text-sm">Cancel</button>
               : <button onClick={start} disabled={!topic.trim()} className="rounded-lg bg-cyan text-bg px-4 py-2 text-sm disabled:opacity-40">Start research</button>}
           </div>
           <p className="text-xs text-muted">Models are chosen automatically: local first, then free tiers, with automatic fallback on rate limits.</p>
           {err && <p role="alert" className="text-sm text-err">{err}{/Tavily/.test(err) && <> <Link href="/settings" className="underline">Settings</Link></>}</p>}
         </section>
+        {/* Mobile/tablet: past reports are reachable above the (long) report instead of after it. */}
+        <details className="glass p-3 lg:hidden">
+          <summary className="cursor-pointer text-xs uppercase tracking-widest text-muted">Past reports ({hist.data?.length ?? 0})</summary>
+          <div className="mt-2">
+            <ReportsList hist={hist.data} activeId={report?.id} onOpen={load} onDelete={remove} alwaysShowDelete />
+          </div>
+        </details>
         {steps.length > 0 && (
           <section className="glass p-4 space-y-2">
             <h2 className="text-xs uppercase tracking-widest text-muted">Agent activity</h2>
@@ -120,17 +127,28 @@ export default function ResearchPage() {
         )}
         {report?.status === "failed" && <p className="text-sm text-err">Research failed: {report.error}</p>}
       </div>
-      <aside className="glass p-3 h-fit space-y-1">
+      <aside className="glass p-3 h-fit space-y-1 hidden lg:block sticky top-4">
         <h2 className="text-xs uppercase tracking-widest text-muted mb-2">Past reports</h2>
-        {hist.data?.length === 0 && <p className="text-xs text-muted">None yet.</p>}
-        {hist.data?.map((h) => (
-          <div key={h.id} className={`group flex items-center gap-1 rounded hover:bg-white/5 ${report?.id === h.id ? "bg-white/[0.06]" : ""}`}>
-            <button onClick={() => load(h.id)} className="flex-1 min-w-0 text-left text-xs px-2 py-1.5 truncate">
-              <span className={h.status === "completed" ? "text-ok" : h.status === "failed" ? "text-err" : "text-warn"}>●</span> {h.topic}</button>
-            <button aria-label="Delete report" title="Delete report" onClick={() => remove(h.id, h.topic)}
-              className="shrink-0 p-1.5 mr-1 text-muted lg:opacity-0 lg:group-hover:opacity-100 focus:opacity-100 hover:text-err transition"><Trash2 size={14} /></button>
-          </div>))}
+        <ReportsList hist={hist.data} activeId={report?.id} onOpen={load} onDelete={remove} />
       </aside>
     </div>
+  );
+}
+
+type HistRow = { id: string; topic: string; status: string };
+function ReportsList({ hist, activeId, onOpen, onDelete, alwaysShowDelete }: {
+  hist?: HistRow[]; activeId?: string; onOpen: (id: string) => void; onDelete: (id: string, topic: string) => void; alwaysShowDelete?: boolean;
+}) {
+  if (hist?.length === 0) return <p className="text-xs text-muted px-2">None yet.</p>;
+  return (
+    <>
+      {hist?.map((h) => (
+        <div key={h.id} className={`group flex items-center gap-1 rounded hover:bg-white/5 ${activeId === h.id ? "bg-white/[0.06]" : ""}`}>
+          <button onClick={() => onOpen(h.id)} className="flex-1 min-w-0 text-left text-xs px-2 py-2 truncate">
+            <span className={h.status === "completed" ? "text-ok" : h.status === "failed" ? "text-err" : "text-warn"}>●</span> {h.topic}</button>
+          <button aria-label="Delete report" title="Delete report" onClick={() => onDelete(h.id, h.topic)}
+            className={`shrink-0 p-2 mr-0.5 text-muted hover:text-err transition ${alwaysShowDelete ? "" : "lg:opacity-0 lg:group-hover:opacity-100 focus:opacity-100"}`}><Trash2 size={14} /></button>
+        </div>))}
+    </>
   );
 }

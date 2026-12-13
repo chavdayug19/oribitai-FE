@@ -28,7 +28,7 @@ export default function Settings() {
   }
   return (
     <div className="space-y-6 max-w-3xl">
-      <h1 className="text-2xl font-semibold">Settings</h1>
+      <h1 className="text-xl sm:text-2xl font-semibold">Settings</h1>
       <TavilyKey />
       <h2 className="text-lg font-medium">AI Providers</h2>
       <section className="glass p-4 space-y-3">
@@ -47,16 +47,16 @@ export default function Settings() {
         {data?.length === 0 && <p className="text-sm text-muted">No providers yet.</p>}
         {data?.map((p) => (
           <div key={p.id} className="glass p-4 space-y-2">
-            <div className="flex items-center justify-between">
-              <div><span className="font-medium">{p.name}</span> <span className="mono text-xs text-muted">{p.kind}</span></div>
-              <div className="flex items-center gap-3 text-xs">
+            <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
+              <div className="min-w-0"><span className="font-medium">{p.name}</span> <span className="mono text-xs text-muted">{p.kind}</span></div>
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-xs">
                 <label className="flex gap-1 items-center"><input type="checkbox" checked={p.enabled} onChange={(e) => patch.mutate({ id: p.id, b: { enabled: e.target.checked } })} />Enabled</label>
                 <label className="flex gap-1 items-center" title="Block models not known to be free/local"><input type="checkbox" checked={p.free_only} onChange={(e) => patch.mutate({ id: p.id, b: { free_only: e.target.checked } })} />Free/local only</label>
                 <button aria-label="Test" onClick={() => test(p.id)} className="text-cyan flex gap-1 items-center"><Plug size={14} />Test</button>
                 <button aria-label="Delete" onClick={() => confirm(`Delete ${p.name}?`) && del.mutate(p.id)} className="text-err"><Trash2 size={14} /></button>
               </div>
             </div>
-            <div className="mono text-xs text-muted">{p.base_url} {p.has_key && `· key ${p.api_key_masked}`}</div>
+            <div className="mono text-xs text-muted break-anywhere">{p.base_url} {p.has_key && `· key ${p.api_key_masked}`}</div>
             {msg[p.id] && <div className="text-xs">{msg[p.id]}</div>}
           </div>
         ))}
@@ -94,10 +94,12 @@ function TavilyKey() {
           <button type="button" aria-label={full ? "Hide key" : "Show key"} title={full ? "Hide key" : "Show key"} onClick={toggle} className="text-muted hover:text-fg">{full ? <EyeOff size={16} /> : <Eye size={16} />}</button>
           <button type="button" aria-label="Copy key" title="Copy key" onClick={copy} className="text-muted hover:text-fg">{copied ? <Check size={16} className="text-ok" /> : <Copy size={16} />}</button>
         </div>)}
-      <div className="flex gap-2">
-        <input type="password" placeholder={t?.set ? "Paste a new key to replace it (tvly-…)" : "tvly-…"} value={v} onChange={(e) => setV(e.target.value)} className={`${inp} flex-1`} />
-        <button onClick={() => save.mutate()} disabled={v.length < 4} className="rounded-lg bg-cyan text-bg px-4 text-sm disabled:opacity-40">Save</button>
-        <button onClick={test} disabled={!t?.set} className="glass px-3 text-sm disabled:opacity-40">Test</button>
+      <div className="flex flex-col sm:flex-row sm:items-center gap-2">
+        <input type="password" placeholder={t?.set ? "Paste a new key to replace it (tvly-…)" : "tvly-…"} value={v} onChange={(e) => setV(e.target.value)} className={`${inp} flex-1 min-w-0`} />
+        <div className="flex gap-2">
+          <button onClick={() => save.mutate()} disabled={v.length < 4} className="rounded-lg bg-cyan text-bg px-4 py-1.5 text-sm disabled:opacity-40">Save</button>
+          <button onClick={test} disabled={!t?.set} className="glass px-3 py-1.5 text-sm disabled:opacity-40">Test</button>
+        </div>
       </div>
       {m && <p className="text-xs">{m}</p>}
     </section>

@@ -50,7 +50,7 @@ export function ToolsMenu({ on, setOn, count }: { on: boolean; setOn: (v: boolea
         <Plug size={15} />Tools{count ? ` · ${count}` : ""}
       </button>
       {open && (
-        <div role="dialog" aria-label="MCP tools" className="absolute bottom-full left-0 mb-2 z-50 w-[min(26rem,90vw)] max-h-[60vh] overflow-y-auto rounded-xl border border-line bg-card shadow-2xl shadow-black/50 p-3 space-y-3">
+        <div role="dialog" aria-label="MCP tools" className="absolute bottom-full left-0 mb-2 z-50 w-[min(26rem,calc(100vw-1.5rem))] max-h-[min(60vh,32rem)] overflow-y-auto rounded-xl border border-line bg-card shadow-2xl shadow-black/50 p-3 space-y-3">
           <div className="flex items-center justify-between gap-3">
             <div><div className="font-medium text-sm">MCP tools</div><div className="text-xs text-muted">The AI can call tools you enable here.</div></div>
             <label className="flex items-center gap-2 text-xs text-muted cursor-pointer select-none">

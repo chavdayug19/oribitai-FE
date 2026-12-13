@@ -2,7 +2,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowUp, Archive, BookOpen, Check, Copy, Globe, Plug, ShieldCheck, PanelLeftClose, PanelLeftOpen, Zap, MoreHorizontal, Pencil, Pin, Plus, RefreshCw, Search, Square, Trash2 } from "lucide-react";
+import { ArrowUp, Archive, BookOpen, Check, Copy, Globe, Plug, ShieldCheck, Menu, PanelLeftClose, PanelLeftOpen, Zap, MoreHorizontal, Pencil, Pin, Plus, RefreshCw, Search, Square, Trash2 } from "lucide-react";
 import { api } from "@/lib/api";
 import { streamChat } from "@/lib/sse";
 import { ToolsMenu } from "@/components/chat/ToolsMenu";
@@ -120,10 +120,10 @@ export default function ChatPage() {
   const cur = options.find((o) => o.key === sel);
 
   return (
-    <div className="flex h-[calc(100vh-3.5rem)] md:h-screen">
+    <div className="flex h-dvh-screen">
       {/* Conversation rail */}
-      {rail && <div className="fixed inset-0 z-30 bg-black/60 lg:hidden" onClick={() => toggleRail(false)} />}
-      <aside className={`${rail ? "flex" : "hidden"} fixed lg:static inset-y-0 left-0 z-40 lg:z-auto w-72 max-w-[85vw] shrink-0 flex-col border-r border-line bg-bg2 lg:bg-bg2/60 p-3 gap-3`}>
+      {rail && <div className="fixed inset-0 z-30 bg-black/60 backdrop-blur-sm lg:hidden" onClick={() => toggleRail(false)} aria-hidden="true" />}
+      <aside aria-label="Chats" className={`${rail ? "flex" : "hidden"} fixed lg:static inset-y-0 left-0 z-40 lg:z-auto w-72 max-w-[85vw] shrink-0 flex-col border-r border-line bg-bg2 lg:bg-bg2/60 p-3 gap-3`}>
         <div className="flex items-center gap-2">
           <button onClick={() => { newChat(); if (window.innerWidth < 1024) toggleRail(false); }} className="flex-1 flex items-center gap-2 rounded-xl border border-line px-3 py-2.5 text-sm hover:border-cyan/50 hover:bg-white/5"><Plus size={16} className="text-cyan" />New chat</button>
           <button aria-label="Close chat list" title="Close chat list" onClick={() => toggleRail(false)} className="size-10 shrink-0 grid place-items-center rounded-xl border border-line text-muted hover:text-fg hover:bg-white/5"><PanelLeftClose size={17} /></button>
@@ -154,20 +154,22 @@ export default function ChatPage() {
 
       {/* Main */}
       <section className="flex-1 min-w-0 flex flex-col">
-        <header className="flex items-center justify-between gap-3 px-4 h-14 border-b border-line">
+        <header className="flex items-center justify-between gap-3 px-3 sm:px-4 h-14 border-b border-line shrink-0">
           <div className="flex items-center gap-2 min-w-0">
             {!rail && <button aria-label="Open chat list" title="Open chat list" onClick={() => toggleRail(true)} className="size-9 shrink-0 grid place-items-center rounded-lg text-muted hover:text-fg hover:bg-white/5"><PanelLeftOpen size={18} /></button>}
+            {/* On mobile the page-level nav is hidden, so expose the app drawer here. */}
+            <button aria-label="Open menu" onClick={() => window.dispatchEvent(new Event("orbit:open-nav"))} className="md:hidden size-9 shrink-0 grid place-items-center rounded-lg text-muted hover:text-fg hover:bg-white/5"><Menu size={18} /></button>
             <div className="text-sm text-muted truncate">{convs.data?.find((c) => c.id === cid)?.title ?? "New chat"}</div>
           </div>
-          {status && <div className="mono text-xs text-muted flex items-center gap-2">{busy && <span className="size-1.5 rounded-full bg-cyan animate-pulse" />}{status}</div>}
+          {status && <div className="mono text-xs text-muted flex items-center gap-2 shrink-0 max-w-[45%] sm:max-w-none"><span className="truncate hidden sm:inline">{status}</span>{busy && <span className="size-1.5 rounded-full bg-cyan animate-pulse shrink-0" />}</div>}
         </header>
 
-        <div className="flex-1 overflow-y-auto">
-          <div className="mx-auto w-full max-w-3xl px-4 py-6 space-y-6">
+        <div className="flex-1 min-h-0 overflow-y-auto">
+          <div className="mx-auto w-full max-w-3xl px-3 sm:px-4 py-6 space-y-6">
             {msgs.length === 0 && (
-              <div className="pt-16 text-center space-y-6">
+              <div className="pt-10 sm:pt-16 text-center space-y-6">
                 <div className="flex justify-center"><Logo size={56} /></div>
-                <div><h1 className="text-2xl font-semibold">How can I help you today?</h1><p className="text-sm text-muted mt-1">Ask Orbit anything. Replies are in English by default.</p></div>
+                <div><h1 className="text-xl sm:text-2xl font-semibold">How can I help you today?</h1><p className="text-sm text-muted mt-1">Ask Orbit anything. Replies are in English by default.</p></div>
                 <div className="grid sm:grid-cols-2 gap-2 text-left">
                   {SUGGESTIONS.map((s) => <button key={s} onClick={() => send(s)} disabled={!sel} className="rounded-xl border border-line p-3 text-sm text-muted hover:text-fg hover:border-cyan/40 hover:bg-white/5 disabled:opacity-40">{s}</button>)}
                 </div>
@@ -223,7 +225,7 @@ export default function ChatPage() {
         </div>
 
         {/* Composer */}
-        <div className="px-4 pb-4">
+        <div className="px-3 sm:px-4 pb-3 sm:pb-4 safe-b shrink-0">
           <div className="mx-auto max-w-3xl space-y-2">
             {avail.data && options.length === 0 && <p className="text-sm text-warn">No usable models. {avail.data.find((p) => p.error)?.error} <Link href="/settings" className="underline">Open Settings</Link></p>}
             {err && <p role="alert" className="text-sm text-err">{err}</p>}
@@ -231,24 +233,26 @@ export default function ChatPage() {
               <textarea ref={area} value={input} onChange={(e) => setInput(e.target.value)} rows={1} placeholder="Message Orbit…"
                 onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(); } if (e.key === "Escape") abort.current?.abort(); }}
                 className="w-full resize-none bg-transparent px-4 pt-3.5 pb-1.5 text-[0.95rem] leading-relaxed outline-none placeholder:text-muted/60 max-h-52" />
-              <div className="flex items-center justify-between gap-2 px-2.5 pb-2.5">
-                <div className="flex items-center gap-1.5 min-w-0">
-                  <Select up ghost ariaLabel="Model" value={sel} onChange={setSel} className="w-56 min-w-0" placeholder="No models" searchable={options.length > 8}
-                    options={options.map((o) => ({ value: o.key, label: o.id, hint: o.provider, group: o.provider }))} />
-                  <button type="button" aria-pressed={browse} onClick={() => setBrowse(!browse)} title="Open web pages in a headless browser (paste a URL, or it searches the web)"
-                    className={`h-9 flex items-center gap-1.5 rounded-lg px-2.5 text-[0.8125rem] border transition ${browse ? "border-cyan/40 text-cyan bg-cyan/10" : "border-transparent text-muted bg-white/[0.04] hover:bg-white/[0.08] hover:text-fg"}`}><Globe size={15} />Browse</button>
-                  <button type="button" aria-pressed={streaming} onClick={() => setStreaming(!streaming)} title={streaming ? "Streaming on: words appear as they are written" : "Streaming off: the full reply appears at once"}
-                    className={`h-9 flex items-center gap-1.5 rounded-lg px-2.5 text-[0.8125rem] border transition ${streaming ? "border-cyan/40 text-cyan bg-cyan/10" : "border-transparent text-muted bg-white/[0.04] hover:bg-white/[0.08] hover:text-fg"}`}><Zap size={15} />Streaming</button>
-                  <ToolsMenu on={mcpOn} setOn={setMcpOn} count={mcpTools} />
-                  <button type="button" aria-pressed={rag} onClick={() => setRag(!rag)} title="Search your knowledge base (hybrid vector + keyword) when relevant"
-                    className={`h-9 flex items-center gap-1.5 rounded-lg px-2.5 text-[0.8125rem] border transition ${rag ? "border-cyan/40 text-cyan bg-cyan/10" : "border-transparent text-muted bg-white/[0.04] hover:bg-white/[0.08] hover:text-fg"}`}><BookOpen size={15} />Knowledge</button>
-                  {cur && <span className={`hidden sm:inline-block rounded-full border border-current/30 px-2 py-0.5 text-[0.6875rem] capitalize ${PRICE[cur.pricing]}`}>{cur.pricing === "free-tier" ? "free tier" : cur.pricing}</span>}
-                </div>
-                {busy ? <button aria-label="Stop" onClick={() => abort.current?.abort()} className="size-9 shrink-0 rounded-xl bg-err/15 text-err grid place-items-center hover:bg-err/25 transition"><Square size={14} /></button>
-                  : <button aria-label="Send" onClick={() => send()} disabled={!input.trim()} className="size-9 shrink-0 rounded-xl bg-cyan text-bg grid place-items-center hover:brightness-110 transition disabled:opacity-30 disabled:hover:brightness-100"><ArrowUp size={17} /></button>}
+              {/* Row 1: model picker + send. Kept separate from the toggles so neither can overflow on phones. */}
+              <div className="flex items-center gap-1.5 px-2.5">
+                <Select up ghost ariaLabel="Model" value={sel} onChange={setSel} className="flex-1 min-w-0 sm:max-w-64" placeholder="No models" searchable={options.length > 8}
+                  options={options.map((o) => ({ value: o.key, label: o.id, hint: o.provider, group: o.provider }))} />
+                {cur && <span className={`hidden sm:inline-block shrink-0 rounded-full border border-current/30 px-2 py-0.5 text-[0.6875rem] capitalize ${PRICE[cur.pricing]}`}>{cur.pricing === "free-tier" ? "free tier" : cur.pricing}</span>}
+                {busy ? <button aria-label="Stop" onClick={() => abort.current?.abort()} className="ml-auto size-9 shrink-0 rounded-xl bg-err/15 text-err grid place-items-center hover:bg-err/25 transition"><Square size={14} /></button>
+                  : <button aria-label="Send" onClick={() => send()} disabled={!input.trim()} className="ml-auto size-9 shrink-0 rounded-xl bg-cyan text-bg grid place-items-center hover:brightness-110 transition disabled:opacity-30 disabled:hover:brightness-100"><ArrowUp size={17} /></button>}
+              </div>
+              {/* Row 2: tool toggles wrap onto as many lines as needed. */}
+              <div className="flex flex-wrap items-center gap-1.5 px-2.5 pt-1.5 pb-2.5">
+                <button type="button" aria-pressed={browse} onClick={() => setBrowse(!browse)} title="Open web pages in a headless browser (paste a URL, or it searches the web)"
+                  className={`h-9 flex items-center gap-1.5 rounded-lg px-2.5 text-[0.8125rem] border transition ${browse ? "border-cyan/40 text-cyan bg-cyan/10" : "border-transparent text-muted bg-white/[0.04] hover:bg-white/[0.08] hover:text-fg"}`}><Globe size={15} />Browse</button>
+                <button type="button" aria-pressed={streaming} onClick={() => setStreaming(!streaming)} title={streaming ? "Streaming on: words appear as they are written" : "Streaming off: the full reply appears at once"}
+                  className={`h-9 flex items-center gap-1.5 rounded-lg px-2.5 text-[0.8125rem] border transition ${streaming ? "border-cyan/40 text-cyan bg-cyan/10" : "border-transparent text-muted bg-white/[0.04] hover:bg-white/[0.08] hover:text-fg"}`}><Zap size={15} />Streaming</button>
+                <ToolsMenu on={mcpOn} setOn={setMcpOn} count={mcpTools} />
+                <button type="button" aria-pressed={rag} onClick={() => setRag(!rag)} title="Search your knowledge base (hybrid vector + keyword) when relevant"
+                  className={`h-9 flex items-center gap-1.5 rounded-lg px-2.5 text-[0.8125rem] border transition ${rag ? "border-cyan/40 text-cyan bg-cyan/10" : "border-transparent text-muted bg-white/[0.04] hover:bg-white/[0.08] hover:text-fg"}`}><BookOpen size={15} />Knowledge</button>
               </div>
             </div>
-            <p className="text-center text-[0.7475rem] text-muted">Enter to send · Shift+Enter for new line · Esc to stop</p>
+            <p className="text-center text-[0.7475rem] text-muted"><span className="hidden sm:inline">Enter to send · Shift+Enter for new line · Esc to stop</span><span className="sm:hidden">Shift+Enter for a new line</span></p>
           </div>
         </div>
       </section>

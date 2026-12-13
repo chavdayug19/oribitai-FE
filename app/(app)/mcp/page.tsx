@@ -40,10 +40,10 @@ export default function McpHub() {
   const connected = list.filter((s) => s.status === "connected").length;
   return (
     <div className="space-y-6">
-      <div><h1 className="text-2xl font-semibold">MCP Hub</h1><p className="text-sm text-muted">Connect MCP servers, review discovered tools, enable only what you trust.</p></div>
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+      <div><h1 className="text-xl sm:text-2xl font-semibold">MCP Hub</h1><p className="text-sm text-muted">Connect MCP servers, review discovered tools, enable only what you trust.</p></div>
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3">
         {[["Servers", list.length], ["Connected", connected], ["Tools", list.reduce((a, s) => a + s.tools, 0)], ["Enabled tools", list.reduce((a, s) => a + s.enabled_tools, 0)]].map(([l, v]) => (
-          <div key={l} className="glass p-4"><div className="text-xs uppercase tracking-widest text-muted">{l}</div><div className="mono text-2xl">{v}</div></div>))}
+          <div key={l} className="glass p-3.5 sm:p-4"><div className="text-[0.6875rem] sm:text-xs uppercase tracking-widest text-muted">{l}</div><div className="mono text-xl sm:text-2xl">{v}</div></div>))}
       </div>
       {err && <p role="alert" className="text-sm text-err">{err}</p>}
 
@@ -68,17 +68,17 @@ export default function McpHub() {
         {list.map((s) => (
           <div key={s.id} className="glass p-4 space-y-2">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-2"><span className={`size-2 rounded-full ${dot[s.status]}`} /><span className="font-medium">{s.name}</span>
-                <span className="mono text-xs text-muted">{s.transport}</span>{s.mode_only && <span className="text-[0.685rem] border border-violet/50 text-violet rounded px-1">command/mode only</span>}</div>
-              <div className="flex items-center gap-3 text-xs">
+              <div className="flex flex-wrap items-center gap-2 min-w-0"><span className={`size-2 shrink-0 rounded-full ${dot[s.status]}`} /><span className="font-medium truncate">{s.name}</span>
+                <span className="mono text-xs text-muted">{s.transport}</span>{s.mode_only && <span className="text-[0.685rem] border border-violet/50 text-violet rounded px-1 whitespace-nowrap">command/mode only</span>}</div>
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-xs">
                 {s.status === "connected"
-                  ? <button disabled={busy === s.id} onClick={() => act(s.id, "disconnect")} className="flex gap-1 items-center text-warn"><PlugZap size={14} />Disconnect</button>
-                  : <button disabled={busy === s.id} onClick={() => act(s.id, "connect")} className="flex gap-1 items-center text-cyan"><Plug size={14} />{busy === s.id ? "Connecting…" : "Connect"}</button>}
+                  ? <button disabled={busy === s.id} onClick={() => act(s.id, "disconnect")} className="flex gap-1 items-center text-warn whitespace-nowrap"><PlugZap size={14} />Disconnect</button>
+                  : <button disabled={busy === s.id} onClick={() => act(s.id, "connect")} className="flex gap-1 items-center text-cyan whitespace-nowrap"><Plug size={14} />{busy === s.id ? "Connecting…" : "Connect"}</button>}
                 <button aria-label="Rediscover" disabled={s.status !== "connected"} onClick={() => act(s.id, "discover-tools")} className="text-muted disabled:opacity-30"><RefreshCw size={14} /></button>
                 <button aria-label="Delete" onClick={() => confirm(`Delete ${s.name}?`) && del.mutate(s.id)} className="text-err"><Trash2 size={14} /></button>
               </div>
             </div>
-            <div className="mono text-xs text-muted">{s.url ?? `${s.command} ${s.args.join(" ")}`} · {s.tools} tools ({s.enabled_tools} enabled){s.has_auth && " · auth set"}</div>
+            <div className="mono text-xs text-muted break-anywhere">{s.url ?? `${s.command} ${s.args.join(" ")}`} · {s.tools} tools ({s.enabled_tools} enabled){s.has_auth && " · auth set"}</div>
             {s.last_error && <p className="text-xs text-err">{s.last_error}</p>}
             {s.tools > 0 && <button onClick={() => setOpen(open === s.id ? null : s.id)} className="text-xs text-cyan">{open === s.id ? "Hide tools" : "Show tools"}</button>}
             {open === s.id && <Tools server={s} onChange={refresh} />}
@@ -88,7 +88,7 @@ export default function McpHub() {
       <section className="glass p-4"><h2 className="text-xs uppercase tracking-widest text-muted mb-3">Execution log</h2>
         {execs.data?.length === 0 && <p className="text-sm text-muted">No tool executions yet.</p>}
         <div className="divide-y divide-line">{execs.data?.map((e) => (
-          <details key={e.id} className="py-2"><summary className="cursor-pointer text-sm flex gap-3"><span className={e.status === "success" ? "text-ok" : "text-err"}>●</span><span className="mono">{e.tool}</span>
+          <details key={e.id} className="py-2"><summary className="cursor-pointer text-sm flex flex-wrap items-center gap-x-3 gap-y-1"><span className={e.status === "success" ? "text-ok" : "text-err"}>●</span><span className="mono">{e.tool}</span>
             <span className="mono text-xs text-muted">{e.duration_ms} ms · {new Date(e.created_at).toLocaleString()}</span></summary>
             <pre className="mono text-xs text-muted whitespace-pre-wrap mt-2">{JSON.stringify(e.arguments)}{"\n"}{e.result}</pre></details>))}</div>
       </section>
@@ -114,18 +114,18 @@ function Tools({ server, onChange }: { server: Server; onChange: () => void }) {
     <div className="divide-y divide-line border-t border-line">
       {data?.map((t) => (
         <div key={t.id} className="py-2 space-y-1">
-          <div className="flex items-center justify-between gap-2">
-            <div className="min-w-0"><span className="mono text-sm">{t.name}</span><div className="text-xs text-muted truncate">{t.description}</div></div>
-            <div className="flex gap-3 text-xs shrink-0">
+          <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1.5">
+            <div className="min-w-0 flex-1"><span className="mono text-sm">{t.name}</span><div className="text-xs text-muted truncate">{t.description}</div></div>
+            <div className="flex flex-wrap gap-x-3 gap-y-1 text-xs shrink-0">
               <label className="flex gap-1 items-center"><input type="checkbox" checked={t.enabled} onChange={(e) => patch(t, { enabled: e.target.checked })} />Enabled</label>
               <label className="flex gap-1 items-center"><input type="checkbox" checked={t.requires_approval} onChange={(e) => patch(t, { requires_approval: e.target.checked })} />Approval</label>
             </div>
           </div>
           {t.enabled && (
-            <div className="flex gap-2 items-start">
+            <div className="flex flex-col sm:flex-row gap-2 sm:items-start">
               <input placeholder={`args JSON, e.g. ${JSON.stringify(Object.fromEntries(Object.keys(t.input_schema.properties ?? {}).slice(0, 2).map((k) => [k, "…"])))}`} value={args[t.id] ?? ""}
-                onChange={(e) => setArgs({ ...args, [t.id]: e.target.value })} className={`${inp} mono text-xs flex-1`} />
-              <button onClick={() => run(t)} className="glass px-3 py-1.5 text-xs flex gap-1 items-center"><Play size={12} />Run</button>
+                onChange={(e) => setArgs({ ...args, [t.id]: e.target.value })} className={`${inp} mono text-xs flex-1 min-w-0`} />
+              <button onClick={() => run(t)} className="glass px-3 py-1.5 text-xs flex gap-1 items-center justify-center shrink-0"><Play size={12} />Run</button>
             </div>)}
           {res[t.id] && <pre className="mono text-xs text-muted whitespace-pre-wrap max-h-48 overflow-auto">{res[t.id]}</pre>}
         </div>))}

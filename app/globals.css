@@ -33,6 +33,15 @@
   --font-mono: var(--font-geist-mono);
 }
 
+html {
+  font-size: 17.5px;            /* all rem-based sizes scale from here */
+  -webkit-text-size-adjust: 100%;
+  overflow-x: hidden;
+}
+/* Responsive type scale: keep text comfortable on phones instead of shrinking it */
+@media (max-width: 640px) { html { font-size: 16px; } }
+@media (max-width: 380px) { html { font-size: 15.25px; } }
+
 body {
   background: var(--bg);
   color: var(--fg);
@@ -41,9 +50,8 @@ body {
   line-height: 1.6;
   background-image: radial-gradient(50rem 24rem at 50% -12rem, rgba(129, 140, 248, 0.10), transparent);
   background-repeat: no-repeat;
+  overflow-x: hidden;
 }
-
-html { font-size: 17.5px; }  /* all rem-based sizes scale from here */
 
 h1, h2, h3 { letter-spacing: -0.015em; }
 
@@ -57,3 +65,20 @@ h1, h2, h3 { letter-spacing: -0.015em; }
 }
 
 * { scrollbar-width: thin; scrollbar-color: #2a3042 transparent; }
+
+/* ---------- responsive / mobile helpers ---------- */
+
+/* iOS notch + home indicator. Applied to fixed/sticky bars so content is never clipped. */
+.safe-b { padding-bottom: max(0.75rem, env(safe-area-inset-bottom)); }
+.safe-x { padding-left: max(0.75rem, env(safe-area-inset-left)); padding-right: max(0.75rem, env(safe-area-inset-right)); }
+
+/* Horizontal scroller for toolbars/chips: touch-friendly, no scrollbar chrome. */
+.scroll-x { overflow-x: auto; overflow-y: hidden; -webkit-overflow-scrolling: touch; scrollbar-width: none; }
+.scroll-x::-webkit-scrollbar { display: none; }
+
+/* Dynamic viewport units: avoids the iOS/Android URL-bar jump that 100vh causes. */
+.h-dvh-screen { height: 100vh; height: 100dvh; }
+.min-h-dvh-screen { min-height: 100vh; min-height: 100dvh; }
+
+/* Long unbroken strings (URLs, tokens, model ids) must not stretch a flex/grid cell. */
+.break-anywhere { overflow-wrap: anywhere; word-break: break-word; }

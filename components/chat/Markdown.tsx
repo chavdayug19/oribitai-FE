@@ -18,7 +18,7 @@ function Pre({ children }: { children?: React.ReactNode }) {
 
 export function Markdown({ text }: { text: string }) {
   return (
-    <div className="text-sm leading-relaxed [&_p]:my-2 [&_ul]:list-disc [&_ul]:pl-5 [&_ol]:list-decimal [&_ol]:pl-5 [&_table]:border [&_th]:border [&_td]:border [&_th]:px-2 [&_td]:px-2 [&_th]:border-line [&_td]:border-line [&_a]:text-cyan [&_code:not(pre_code)]:mono [&_code:not(pre_code)]:bg-white/10 [&_code:not(pre_code)]:px-1 [&_code:not(pre_code)]:rounded">
+    <div className="text-sm leading-relaxed max-w-full break-anywhere [&_p]:my-2 [&_ul]:list-disc [&_ul]:pl-5 [&_ol]:list-decimal [&_ol]:pl-5 [&_img]:max-w-full [&_img]:h-auto [&_img]:rounded-lg [&_table]:block [&_table]:overflow-x-auto [&_table]:max-w-full [&_table]:border [&_th]:border [&_td]:border [&_th]:px-2 [&_td]:px-2 [&_th]:border-line [&_td]:border-line [&_a]:text-cyan [&_a]:break-anywhere [&_code:not(pre_code)]:mono [&_code:not(pre_code)]:bg-white/10 [&_code:not(pre_code)]:px-1 [&_code:not(pre_code)]:rounded">
       <ReactMarkdown remarkPlugins={[remarkGfm]} rehypePlugins={[rehypeHighlight]} components={{ pre: Pre as any }}>{text}</ReactMarkdown>
     </div>
   );
